@@ -1,0 +1,183 @@
+# Psychometrically guardrailed lavaan / JASP SEM syntax generator
+# Supports authoritative binding via score_artifact_id (prevents LLM from guessing error_var)
+
+kit_sem_syntax <- function(model = c("lgm", "lbm", "riclpm"),
+                           vars_x = NULL,
+                           vars_y = NULL,
+                           error_vars_x = NULL,
+                           error_vars_y = NULL,
+                           rel_x = NULL,
+                           rel_y = NULL,
+                           si = TRUE,
+                           score_artifact_id_x = NULL,
+                           score_artifact_id_y = NULL,
+                           suffix_x = "",
+                           suffix_y = "") {
+  model <- match.arg(model)
+
+  if (!is.null(score_artifact_id_x) && nzchar(score_artifact_id_x)) {
+    ax <- resolve_artifact(score_artifact_id_x)
+    if (is.null(ax) || is.null(ax$meta$error_var)) {
+      return(kit_result(status = "blocked", blocked_reasons = "Invalid score_artifact_id_x (not a valid score_wle artifact)."))
+    }
+    if (is.null(vars_x)) vars_x <- paste0(ax$meta$ability_cols, suffix_x)
+    error_vars_x <- ax$meta$error_var
+    rel_x <- ax$meta$ability_rel
+  }
+
+  if (!is.null(score_artifact_id_y) && nzchar(score_artifact_id_y)) {
+    ay <- resolve_artifact(score_artifact_id_y)
+    if (is.null(ay) || is.null(ay$meta$error_var)) {
+      return(kit_result(status = "blocked", blocked_reasons = "Invalid score_artifact_id_y (not a valid score_wle artifact)."))
+    }
+    if (is.null(vars_y)) vars_y <- paste0(ay$meta$ability_cols, suffix_y)
+    error_vars_y <- ay$meta$error_var
+    rel_y <- ay$meta$ability_rel
+  }
+
+  k <- length(vars_x)
+
+  if (k < 3L) {
+    return(kit_result(
+      status = "blocked",
+      blocked_reasons = "At least 3 waves are required for LGM/LBM/RI-CLPM."
+    ))
+  }
+
+  warns <- character(0)
+  if (!is.null(rel_x)) {
+    if (any(rel_x <= 0, na.rm = TRUE)) {
+      return(kit_result(
+        status = "blocked",
+        blocked_reasons = "Reliability <= 0 detected for X; SI correction would cause Heywood case."
+      ))
+    }
+    if (any(rel_x < 0.50, na.rm = TRUE)) {
+      warns <- c(warns, "Low reliability (< 0.50) detected in X; interpret SI-corrected estimates cautiously.")
+    }
+  }
+  if (!is.null(rel_y)) {
+    if (any(rel_y <= 0, na.rm = TRUE)) {
+      return(kit_result(
+        status = "blocked",
+        blocked_reasons = "Reliability <= 0 detected for Y; SI correction would cause Heywood case."
+      ))
+    }
+    if (any(rel_y < 0.50, na.rm = TRUE)) {
+      warns <- c(warns, "Low reliability (< 0.50) detected in Y; interpret SI-corrected estimates cautiously.")
+    }
+  }
+
+  if (si) {
+    if (is.null(error_vars_x) || length(error_vars_x) != k || any(!is.finite(error_vars_x) | error_vars_x < 0)) {
+      return(kit_result(
+        status = "blocked",
+        blocked_reasons = "Valid finite non-negative error_vars_x matching length(vars_x) is required when si = TRUE."
+      ))
+    }
+    if (is.null(score_artifact_id_x) && is.null(rel_x)) {
+      warns <- c(warns, "Manual error_vars_x supplied without score_artifact_id_x or rel_x; verify error_var < Var(WLE) on the exact analysis sample.")
+    }
+  }
+
+  if (model %in% c("lgm", "lbm")) {
+    s_load <- if (model == "lgm") as.character(seq_len(k) - 1L) else c("0", rep("NA", k - 2L), "1")
+
+    if (si) {
+      lat <- paste0("F", seq_len(k))
+      s_term <- ifelse(s_load == "NA", lat, paste0(s_load, "*", lat))
+      lines <- c(
+        paste0(lat, " =~ 1*", vars_x),
+        paste0(vars_x, " ~~ ", sprintf("%.6f", error_vars_x), "*", vars_x),
+        paste0(vars_x, " ~ 0*1"),
+        paste0(lat, " ~ 0*1"),
+        paste0("i =~ ", paste0("1*", lat, collapse = " + ")),
+        paste0("s =~ ", paste(s_term, collapse = " + ")),
+        "i ~ 1",
+        "s ~ 1",
+        "i ~~ i",
+        "s ~~ s",
+        "i ~~ s"
+      )
+    } else {
+      s_term <- ifelse(s_load == "NA", vars_x, paste0(s_load, "*", vars_x))
+      lines <- c(
+        paste0("i =~ ", paste0("1*", vars_x, collapse = " + ")),
+        paste0("s =~ ", paste(s_term, collapse = " + ")),
+        paste0(vars_x, " ~ 0*1"),
+        "i ~ 1",
+        "s ~ 1",
+        "i ~~ i",
+        "s ~~ s",
+        "i ~~ s"
+      )
+    }
+
+    syn <- paste(lines, collapse = "\n")
+    return(kit_result(
+      status = if (length(warns) > 0) "warning" else "ok",
+      data = list(model = model, si = si, lavaan_syntax = syn),
+      warnings = warns,
+      source_tool = sprintf("kitmcp::kit_sem_syntax (model=%s, si=%s)", model, as.character(si)),
+      disclaimer = "使用匯總分數進 SEM 建議搭配 SI 校正；請依實際收斂與適配指標判讀，不代表因果推論。"
+    ))
+  }
+
+  # RI-CLPM
+  if (is.null(vars_y) || length(vars_y) != k) {
+    return(kit_result(
+      status = "blocked",
+      blocked_reasons = "RI-CLPM requires vars_y with the same number of waves as vars_x."
+    ))
+  }
+  if (si && (is.null(error_vars_y) || length(error_vars_y) != k || any(!is.finite(error_vars_y) | error_vars_y < 0))) {
+    return(kit_result(
+      status = "blocked",
+      blocked_reasons = "Valid finite non-negative error_vars_y matching length(vars_y) is required when si = TRUE."
+    ))
+  }
+
+  if (si) {
+    lx <- paste0("LX", seq_len(k))
+    ly <- paste0("LY", seq_len(k))
+    meas <- c(
+      paste0(lx, " =~ 1*", vars_x),
+      paste0(ly, " =~ 1*", vars_y),
+      paste0(vars_x, " ~~ ", sprintf("%.6f", error_vars_x), "*", vars_x),
+      paste0(vars_y, " ~~ ", sprintf("%.6f", error_vars_y), "*", vars_y)
+    )
+  } else {
+    lx <- vars_x
+    ly <- vars_y
+    meas <- character(0)
+  }
+
+  ar_x <- sapply(2:k, function(t) sprintf("wx%d ~ wx%d + wy%d", t, t - 1L, t - 1L))
+  ar_y <- sapply(2:k, function(t) sprintf("wy%d ~ wy%d + wx%d", t, t - 1L, t - 1L))
+  cov_w <- sapply(seq_len(k), function(t) sprintf("wx%d ~~ wy%d", t, t))
+
+  lines <- c(
+    meas,
+    paste0("RIx =~ ", paste0("1*", lx, collapse = " + ")),
+    paste0("RIy =~ ", paste0("1*", ly, collapse = " + ")),
+    paste0("wx", seq_len(k), " =~ 1*", lx),
+    paste0("wy", seq_len(k), " =~ 1*", ly),
+    paste0(lx, " ~~ 0*", lx),
+    paste0(ly, " ~~ 0*", ly),
+    ar_x,
+    ar_y,
+    cov_w,
+    "RIx ~~ RIy",
+    "RIx ~~ 0*wx1 + 0*wy1",
+    "RIy ~~ 0*wx1 + 0*wy1"
+  )
+
+  syn <- paste(lines, collapse = "\n")
+  kit_result(
+    status = if (length(warns) > 0) "warning" else "ok",
+    data = list(model = "riclpm", si = si, lavaan_syntax = syn),
+    warnings = warns,
+    source_tool = sprintf("kitmcp::kit_sem_syntax (model=riclpm, si=%s)", as.character(si)),
+    disclaimer = "使用匯總分數進 RI-CLPM 建議搭配 SI 校正；請依實際收斂與適配指標判讀，不代表因果推論。"
+  )
+}

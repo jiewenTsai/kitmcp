@@ -1,0 +1,17 @@
+Package: kitmcp
+Title: Local Privacy-Preserving MCP Server for kitverse
+Version: 0.1.0
+Description: Exposes kitverse (kitJoin, kits, kitsUI) as a local stdio Model Context Protocol (MCP) server with psychometric guardrails, subprocess isolation, and privacy output filtering.
+Imports:
+    jsonlite,
+    callr
+Suggests:
+    ellmer,
+    mcptools,
+    haven,
+    lavaan,
+    kits,
+    ggplot2,
+    testthat (>= 3.0.0)
+Encoding: UTF-8
+RoxygenNote: 7.3.2

@@ -1,0 +1,59 @@
+# Guardrails: status state machine, error sanitizer, minimum cell size gate, provenance footer
+
+kit_result <- function(status = c("ok", "warning", "blocked"),
+                       data = list(),
+                       warnings = character(0),
+                       blocked_reasons = character(0),
+                       reproducible_r_code = NULL,
+                       source_tool = "kitmcp",
+                       disclaimer = NULL) {
+  status <- match.arg(status)
+
+  if (status == "blocked") {
+    data$artifact_id <- NULL
+    data$score_artifact_id <- NULL
+    data$output_artifact_id <- NULL
+  }
+
+  footer <- if (!is.null(disclaimer) && nzchar(disclaimer)) {
+    sprintf("[來源：%s ｜ 警語：%s]", source_tool, disclaimer)
+  } else {
+    sprintf("[來源：%s]", source_tool)
+  }
+
+  list(
+    status = status,
+    warnings = I(as.character(warnings)),
+    blocked_reasons = I(as.character(blocked_reasons)),
+    data = data,
+    reproducible_r_code = reproducible_r_code,
+    provenance_footer = footer
+  )
+}
+
+sanitize_error <- function(err, code = "ERR_INTERNAL", log_dir = tempdir()) {
+  log_file <- file.path(log_dir, "kitmcp_error.log")
+  stamp <- format(Sys.time(), "%Y-%m-%d %H:%M:%S")
+  raw_msg <- conditionMessage(err)
+  entry <- sprintf("[%s] [%s] %s", stamp, code, raw_msg)
+  try(cat(entry, "\n", file = log_file, append = TRUE), silent = TRUE)
+
+  # Privacy: NEVER return local_log path or raw conditionMessage to LLM
+  kit_result(
+    status = "blocked",
+    data = list(error_code = code),
+    blocked_reasons = sprintf("Internal error (%s). Details written to local audit log only.", code),
+    source_tool = paste0("kitmcp::sanitize_error (", code, ")")
+  )
+}
+
+check_min_cell_size <- function(n, min_n = 10L) {
+  if (is.na(n) || n < min_n) {
+    return(kit_result(
+      status = "blocked",
+      blocked_reasons = sprintf("Cell size n = %s is below minimum privacy threshold (%d).", as.character(n), min_n),
+      source_tool = "kitmcp::privacy_gate"
+    ))
+  }
+  NULL
+}
