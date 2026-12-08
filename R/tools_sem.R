@@ -15,24 +15,48 @@ kit_sem_syntax <- function(model = c("lgm", "lbm", "riclpm"),
                            suffix_y = "") {
   model <- match.arg(model)
 
+  warns <- character(0)
+
   if (!is.null(score_artifact_id_x) && nzchar(score_artifact_id_x)) {
     ax <- resolve_artifact(score_artifact_id_x)
     if (is.null(ax) || is.null(ax$meta$error_var)) {
-      return(kit_result(status = "blocked", blocked_reasons = "Invalid score_artifact_id_x (not a valid score_wle artifact)."))
+      return(kit_result(status = "blocked", blocked_reasons = "Invalid score_artifact_id_x (not a valid score_wle artifact).", source_tool = "kitmcp::kit_sem_syntax"))
     }
-    if (is.null(vars_x)) vars_x <- paste0(ax$meta$ability_cols, suffix_x)
+    if (is.null(vars_x)) {
+      vars_x <- paste0(ax$meta$ability_cols, suffix_x)
+    } else if (length(vars_x) != length(ax$meta$ability_cols)) {
+      return(kit_result(
+        status = "blocked",
+        blocked_reasons = sprintf("Wave count mismatch: vars_x has length %d, but score_artifact_id_x has %d waves.", length(vars_x), length(ax$meta$ability_cols)),
+        source_tool = "kitmcp::kit_sem_syntax"
+      ))
+    }
     error_vars_x <- ax$meta$error_var
     rel_x <- ax$meta$ability_rel
+    if (!is.null(ax$meta$var_wle) && any(error_vars_x >= ax$meta$var_wle, na.rm = TRUE)) {
+      warns <- c(warns, "One or more error_var >= var_wle in score_artifact_id_x; SI correction may produce negative residual variance.")
+    }
   }
 
   if (!is.null(score_artifact_id_y) && nzchar(score_artifact_id_y)) {
     ay <- resolve_artifact(score_artifact_id_y)
     if (is.null(ay) || is.null(ay$meta$error_var)) {
-      return(kit_result(status = "blocked", blocked_reasons = "Invalid score_artifact_id_y (not a valid score_wle artifact)."))
+      return(kit_result(status = "blocked", blocked_reasons = "Invalid score_artifact_id_y (not a valid score_wle artifact).", source_tool = "kitmcp::kit_sem_syntax"))
     }
-    if (is.null(vars_y)) vars_y <- paste0(ay$meta$ability_cols, suffix_y)
+    if (is.null(vars_y)) {
+      vars_y <- paste0(ay$meta$ability_cols, suffix_y)
+    } else if (length(vars_y) != length(ay$meta$ability_cols)) {
+      return(kit_result(
+        status = "blocked",
+        blocked_reasons = sprintf("Wave count mismatch: vars_y has length %d, but score_artifact_id_y has %d waves.", length(vars_y), length(ay$meta$ability_cols)),
+        source_tool = "kitmcp::kit_sem_syntax"
+      ))
+    }
     error_vars_y <- ay$meta$error_var
     rel_y <- ay$meta$ability_rel
+    if (!is.null(ay$meta$var_wle) && any(error_vars_y >= ay$meta$var_wle, na.rm = TRUE)) {
+      warns <- c(warns, "One or more error_var >= var_wle in score_artifact_id_y; SI correction may produce negative residual variance.")
+    }
   }
 
   k <- length(vars_x)
@@ -40,16 +64,16 @@ kit_sem_syntax <- function(model = c("lgm", "lbm", "riclpm"),
   if (k < 3L) {
     return(kit_result(
       status = "blocked",
-      blocked_reasons = "At least 3 waves are required for LGM/LBM/RI-CLPM."
+      blocked_reasons = "At least 3 waves are required for LGM/LBM/RI-CLPM.",
+      source_tool = "kitmcp::kit_sem_syntax"
     ))
   }
-
-  warns <- character(0)
   if (!is.null(rel_x)) {
     if (any(rel_x <= 0, na.rm = TRUE)) {
       return(kit_result(
         status = "blocked",
-        blocked_reasons = "Reliability <= 0 detected for X; SI correction would cause Heywood case."
+        blocked_reasons = "Reliability <= 0 detected for X; SI correction would cause Heywood case.",
+        source_tool = "kitmcp::kit_sem_syntax"
       ))
     }
     if (any(rel_x < 0.50, na.rm = TRUE)) {
@@ -60,7 +84,8 @@ kit_sem_syntax <- function(model = c("lgm", "lbm", "riclpm"),
     if (any(rel_y <= 0, na.rm = TRUE)) {
       return(kit_result(
         status = "blocked",
-        blocked_reasons = "Reliability <= 0 detected for Y; SI correction would cause Heywood case."
+        blocked_reasons = "Reliability <= 0 detected for Y; SI correction would cause Heywood case.",
+        source_tool = "kitmcp::kit_sem_syntax"
       ))
     }
     if (any(rel_y < 0.50, na.rm = TRUE)) {
@@ -72,7 +97,8 @@ kit_sem_syntax <- function(model = c("lgm", "lbm", "riclpm"),
     if (is.null(error_vars_x) || length(error_vars_x) != k || any(!is.finite(error_vars_x) | error_vars_x < 0)) {
       return(kit_result(
         status = "blocked",
-        blocked_reasons = "Valid finite non-negative error_vars_x matching length(vars_x) is required when si = TRUE."
+        blocked_reasons = "Valid finite non-negative error_vars_x matching length(vars_x) is required when si = TRUE.",
+        source_tool = "kitmcp::kit_sem_syntax"
       ))
     }
     if (is.null(score_artifact_id_x) && is.null(rel_x)) {
@@ -118,7 +144,7 @@ kit_sem_syntax <- function(model = c("lgm", "lbm", "riclpm"),
       status = if (length(warns) > 0) "warning" else "ok",
       data = list(model = model, si = si, lavaan_syntax = syn),
       warnings = warns,
-      source_tool = sprintf("kitmcp::kit_sem_syntax (model=%s, si=%s)", model, as.character(si)),
+      source_tool = sprintf("kitmcp::kit_sem_syntax (\u5957\u4ef6\uff1alavaan \u8a9e\u6cd5; model=%s, si=%s)", model, as.character(si)),
       disclaimer = "\u4f7f\u7528\u532f\u7e3d\u5206\u6578\u9032 SEM \u5efa\u8b70\u642d\u914d SI \u6821\u6b63\uff1b\u8acb\u4f9d\u5be6\u969b\u6536\u6582\u8207\u9069\u914d\u6307\u6a19\u5224\u8b80\uff0c\u4e0d\u4ee3\u8868\u56e0\u679c\u63a8\u8ad6\u3002"
     ))
   }
@@ -127,13 +153,15 @@ kit_sem_syntax <- function(model = c("lgm", "lbm", "riclpm"),
   if (is.null(vars_y) || length(vars_y) != k) {
     return(kit_result(
       status = "blocked",
-      blocked_reasons = "RI-CLPM requires vars_y with the same number of waves as vars_x."
+      blocked_reasons = "RI-CLPM requires vars_y with the same number of waves as vars_x.",
+      source_tool = "kitmcp::kit_sem_syntax"
     ))
   }
   if (si && (is.null(error_vars_y) || length(error_vars_y) != k || any(!is.finite(error_vars_y) | error_vars_y < 0))) {
     return(kit_result(
       status = "blocked",
-      blocked_reasons = "Valid finite non-negative error_vars_y matching length(vars_y) is required when si = TRUE."
+      blocked_reasons = "Valid finite non-negative error_vars_y matching length(vars_y) is required when si = TRUE.",
+      source_tool = "kitmcp::kit_sem_syntax"
     ))
   }
 
@@ -177,7 +205,7 @@ kit_sem_syntax <- function(model = c("lgm", "lbm", "riclpm"),
     status = if (length(warns) > 0) "warning" else "ok",
     data = list(model = "riclpm", si = si, lavaan_syntax = syn),
     warnings = warns,
-    source_tool = sprintf("kitmcp::kit_sem_syntax (model=riclpm, si=%s)", as.character(si)),
+    source_tool = sprintf("kitmcp::kit_sem_syntax (\u5957\u4ef6\uff1alavaan \u8a9e\u6cd5; model=riclpm, si=%s)", as.character(si)),
     disclaimer = "\u4f7f\u7528\u532f\u7e3d\u5206\u6578\u9032 RI-CLPM \u5efa\u8b70\u642d\u914d SI \u6821\u6b63\uff1b\u8acb\u4f9d\u5be6\u969b\u6536\u6582\u8207\u9069\u914d\u6307\u6a19\u5224\u8b80\uff0c\u4e0d\u4ee3\u8868\u56e0\u679c\u63a8\u8ad6\u3002"
   )
 }

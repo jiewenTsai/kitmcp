@@ -138,22 +138,28 @@ kit_search_codebook <- function(query = "", domain = NULL, wave = NULL) {
     hit <- rep(FALSE, nrow(cb))
     for (tm in terms) {
       hit <- hit |
-        grepl(tm, cb$var_name, ignore.case = TRUE) |
-        grepl(tm, cb$domain, ignore.case = TRUE) |
-        grepl(tm, cb$subscale, ignore.case = TRUE) |
-        grepl(tm, cb$label_zh, ignore.case = TRUE) |
-        grepl(tm, cb$trap_warning, ignore.case = TRUE)
+        grepl(tm, cb$var_name, fixed = TRUE) |
+        grepl(tolower(tm), tolower(cb$var_name), fixed = TRUE) |
+        grepl(tm, cb$domain, fixed = TRUE) |
+        grepl(tm, cb$subscale, fixed = TRUE) |
+        grepl(tm, cb$label_zh, fixed = TRUE) |
+        grepl(tm, cb$trap_warning, fixed = TRUE)
     }
     cb <- cb[hit, , drop = FALSE]
   }
 
+  warns <- character(0)
+  if (nrow(cb) == 0L) {
+    warns <- c(warns, "No matching items in built-in 51-item core codebook (covers lan, emo_au, emo_reg, soc_neg, data3_lan; cognitive/motor/positive-soc items are not yet indexed).")
+  }
   kit_result(
-    status = "ok",
+    status = if (length(warns) > 0L) "warning" else "ok",
     data = list(
       n_matched = nrow(cb),
       items = cb
     ),
-    source_tool = "kitmcp::kit_search_codebook"
+    warnings = warns,
+    source_tool = "kitmcp::kit_search_codebook (\u5957\u4ef6\uff1abase)"
   )
 }
 
@@ -165,6 +171,9 @@ kit_validate_item_selection <- function(items, dataset_source = "data1", allow_c
   blocked <- character(0)
   warns <- character(0)
 
+  if (length(unmatched) > 0L && nrow(matched) > 0L) {
+    warns <- c(warns, sprintf("Mixed known codebook items with %d unindexed item(s) (%s); verify unidimensionality manually.", length(unmatched), paste(utils::head(unmatched, 5L), collapse = ", ")))
+  }
   if (length(unmatched) > 0L && !isTRUE(allow_custom_items)) {
     blocked <- c(blocked, sprintf("Unregistered items not in KIT codebook: %s", paste(unmatched, collapse = ", ")))
   }
@@ -210,7 +219,7 @@ kit_validate_item_selection <- function(items, dataset_source = "data1", allow_c
       status = "blocked",
       data = list(violating_items = I(unique(c(bad_src$var_name, ineligible$var_name)))),
       blocked_reasons = blocked,
-      source_tool = "kitmcp::kit_validate_item_selection"
+      source_tool = "kitmcp::kit_validate_item_selection (\u5957\u4ef6\uff1abase)"
     ))
   }
 

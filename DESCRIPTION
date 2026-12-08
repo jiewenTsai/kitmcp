@@ -9,15 +9,19 @@ BugReports: https://github.com/jiewenTsai/kitmcp/issues
 Depends:
     R (>= 4.1.0)
 Imports:
+    stats,
+    utils,
+    tools,
+    graphics,
     jsonlite,
-    callr
+    callr,
+    haven,
+    ggplot2,
+    kits
 Suggests:
+    lavaan,
     ellmer,
     mcptools,
-    haven,
-    lavaan,
-    kits,
-    ggplot2,
     testthat (>= 3.0.0)
 Remotes:
     jiewenTsai/kits

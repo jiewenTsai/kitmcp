@@ -1,7 +1,7 @@
 # MCP stdio server (7 tools) + cross-platform Win/Mac/Ubuntu config & doctor
 
 kit_mcp_tool_specs <- function() {
-  footer_rule <- " Always append the exact returned provenance_footer verbatim on the last line of your reply."
+  footer_rule <- " Output structure: (1) concise summary metrics without raw IDs/rows, (2) warnings or blocked_reasons if any, (3) reproducible_r_code or lavaan_syntax if returned, (4) verbatim provenance_footer on the last line."
   list(
     list(
       name = "kit_search_codebook",
@@ -181,7 +181,7 @@ kit_mcp_dispatch <- function(tool_name, args) {
       out_dir = args$out_dir
     ))
   }
-  kit_result(status = "blocked", blocked_reasons = paste("Unknown tool:", tool_name))
+  kit_result(status = "blocked", blocked_reasons = paste("Unknown tool:", tool_name), source_tool = "kitmcp::mcp_serve")
 }
 
 kit_mcp_serve_builtin <- function() {
@@ -255,26 +255,31 @@ kit_mcp_serve_builtin <- function() {
 
 kit_mcp_serve <- function(engine = c("auto", "mcptools", "builtin")) {
   engine <- match.arg(engine)
+  Sys.setenv(KITMCP_PERSIST_ARTIFACTS = "1")
   use_posit <- (engine == "mcptools") ||
     (engine == "auto" && requireNamespace("mcptools", quietly = TRUE) && requireNamespace("ellmer", quietly = TRUE))
 
   if (use_posit) {
+    footer_rule <- " Output structure: (1) concise summary metrics without raw IDs/rows, (2) warnings or blocked_reasons if any, (3) reproducible_r_code or lavaan_syntax if returned, (4) verbatim provenance_footer on the last line."
+    safe_wrap <- function(fn) {
+      function(...) tryCatch(fn(...), error = function(e) sanitize_error(e))
+    }
     tools <- list(
       ellmer::tool(
-        kit_search_codebook,
-        "Search structured KIT codebook (supports Chinese & English keywords) with subscale boundaries and trap warnings.",
+        safe_wrap(kit_search_codebook),
+        paste0("Search structured KIT codebook (supports Chinese & English keywords) with subscale boundaries and trap warnings.", footer_rule),
         query = ellmer::type_string("Keyword to search", required = FALSE),
         domain = ellmer::type_string("Optional domain filter", required = FALSE),
         wave = ellmer::type_string("Optional wave filter", required = FALSE)
       ),
       ellmer::tool(
-        kit_inspect_dir,
-        "Safely inspect local .sav/.csv directory metadata without returning any participant IDs or rows.",
+        safe_wrap(kit_inspect_dir),
+        paste0("Safely inspect local .sav/.csv directory metadata without returning any participant IDs or rows.", footer_rule),
         path = ellmer::type_string("Local directory path")
       ),
       ellmer::tool(
-        kit_convert_file,
-        "Convert .sav/.csv with KIT missing-code recoding and range audit.",
+        safe_wrap(kit_convert_file),
+        paste0("Convert .sav/.csv with KIT missing-code recoding and range audit.", footer_rule),
         in_path = ellmer::type_string("Input file path or artifact_id"),
         out_format = ellmer::type_string("Target format: csv or sav", required = FALSE),
         recode_missing = ellmer::type_boolean("Recode KIT missing codes to NA", required = FALSE),
@@ -283,8 +288,8 @@ kit_mcp_serve <- function(engine = c("auto", "mcptools", "builtin")) {
         out_dir = ellmer::type_string("Optional output directory", required = FALSE)
       ),
       ellmer::tool(
-        kit_join_prepare,
-        "Merge or stack multi-wave KIT files with duplicate-ID blocking and full-sample default.",
+        safe_wrap(kit_join_prepare),
+        paste0("Merge or stack multi-wave KIT files with duplicate-ID blocking and full-sample default.", footer_rule),
         files = ellmer::type_array(ellmer::type_string()),
         waves = ellmer::type_array(ellmer::type_string()),
         id_col = ellmer::type_string("ID column name", required = FALSE),
@@ -295,8 +300,8 @@ kit_mcp_serve <- function(engine = c("auto", "mcptools", "builtin")) {
         out_dir = ellmer::type_string("Optional output directory", required = FALSE)
       ),
       ellmer::tool(
-        kit_score_wle,
-        "Run pure kits PCM/WLE scoring with construct-pollution blocking and diagnostic flags.",
+        safe_wrap(kit_score_wle),
+        paste0("Run pure kits PCM/WLE scoring with construct-pollution blocking and diagnostic flags.", footer_rule),
         artifact_id_or_path = ellmer::type_string("Long-format file path or artifact_id"),
         id_col = ellmer::type_string("ID column name", required = FALSE),
         wave_col = ellmer::type_string("Wave column name", required = FALSE),
@@ -305,8 +310,8 @@ kit_mcp_serve <- function(engine = c("auto", "mcptools", "builtin")) {
         out_dir = ellmer::type_string("Optional output directory", required = FALSE)
       ),
       ellmer::tool(
-        kit_sem_syntax,
-        "Generate guardrailed lavaan/JASP syntax for LGM, LBM, or RI-CLPM with SI correction.",
+        safe_wrap(kit_sem_syntax),
+        paste0("Generate guardrailed lavaan/JASP syntax for LGM, LBM, or RI-CLPM with SI correction.", footer_rule),
         model = ellmer::type_string("Model type: lgm, lbm, or riclpm"),
         vars_x = ellmer::type_array(ellmer::type_string(), required = FALSE),
         vars_y = ellmer::type_array(ellmer::type_string(), required = FALSE),
@@ -314,11 +319,15 @@ kit_mcp_serve <- function(engine = c("auto", "mcptools", "builtin")) {
         score_artifact_id_y = ellmer::type_string("Authoritative score_artifact_id for Y", required = FALSE),
         suffix_x = ellmer::type_string("Optional suffix for X variables", required = FALSE),
         suffix_y = ellmer::type_string("Optional suffix for Y variables", required = FALSE),
+        error_vars_x = ellmer::type_array(ellmer::type_number(), required = FALSE),
+        error_vars_y = ellmer::type_array(ellmer::type_number(), required = FALSE),
+        rel_x = ellmer::type_array(ellmer::type_number(), required = FALSE),
+        rel_y = ellmer::type_array(ellmer::type_number(), required = FALSE),
         si = ellmer::type_boolean("Apply SI reliability correction", required = FALSE)
       ),
       ellmer::tool(
-        kit_plot,
-        "Render privacy-safe aggregate PNG plots (trajectory, ability_dist, item_fit).",
+        safe_wrap(kit_plot),
+        paste0("Render privacy-safe aggregate PNG plots (trajectory, ability_dist, item_fit).", footer_rule),
         kind = ellmer::type_string("Plot kind: trajectory, ability_dist, or item_fit"),
         score_artifact_id = ellmer::type_string("score_artifact_id from kit_score_wle"),
         title = ellmer::type_string("Optional plot title", required = FALSE),
@@ -334,7 +343,11 @@ kit_mcp_serve <- function(engine = c("auto", "mcptools", "builtin")) {
 kit_mcp_config_path <- function(client = c("antigravity", "claude_desktop", "claude_code", "gemini_cli", "codex", "cursor")) {
   client <- match.arg(client)
   sys <- Sys.info()[["sysname"]]
-  home <- normalizePath("~", winslash = "/", mustWork = FALSE)
+  home <- if (identical(sys, "Windows")) {
+    normalizePath(Sys.getenv("USERPROFILE", unset = path.expand("~")), winslash = "/", mustWork = FALSE)
+  } else {
+    normalizePath("~", winslash = "/", mustWork = FALSE)
+  }
 
   if (client == "antigravity") return(file.path(home, ".gemini", "config", "mcp_config.json"))
   if (client == "claude_code") return(file.path(home, ".claude.json"))
@@ -354,14 +367,17 @@ kit_mcp_config_path <- function(client = c("antigravity", "claude_desktop", "cla
 }
 
 kit_mcp_config <- function(client = c("antigravity", "claude_desktop", "claude_code", "gemini_cli", "codex", "cursor"),
-                           lib_paths = NULL) {
+                           lib_paths = NULL,
+                           workspace = NULL) {
   client <- match.arg(client)
   rscript <- file.path(R.home("bin"), if (.Platform$OS.type == "windows") "Rscript.exe" else "Rscript")
   rscript <- normalizePath(rscript, winslash = "/", mustWork = FALSE)
 
   lib_expr <- if (!is.null(lib_paths) && length(lib_paths) > 0L) {
-    lp <- paste(sprintf("'%s'", normalizePath(lib_paths, winslash = "/", mustWork = FALSE)), collapse = ", ")
-    sprintf(".libPaths(c(%s, .libPaths())); ", lp)
+    lp_vec <- vapply(normalizePath(lib_paths, winslash = "/", mustWork = FALSE),
+                     function(p) paste(deparse(p, width.cutoff = 500L), collapse = ""),
+                     character(1))
+    sprintf(".libPaths(c(%s, .libPaths())); ", paste(lp_vec, collapse = ", "))
   } else {
     ""
   }
@@ -371,29 +387,55 @@ kit_mcp_config <- function(client = c("antigravity", "claude_desktop", "claude_c
     command = rscript,
     args = c("--vanilla", "--slave", "-e", expr)
   )
+  ws_norm <- NULL
+  if (!is.null(workspace) && nzchar(workspace)) {
+    ws_norm <- normalizePath(workspace, winslash = "/", mustWork = FALSE)
+    entry$env <- list(KITMCP_ROOT = ws_norm)
+  }
+
+  toml_esc <- function(s) {
+    s <- gsub("\\\\", "\\\\\\\\", s)
+    gsub('"', '\\\\"', s, fixed = TRUE)
+  }
 
   if (client == "codex") {
-    return(paste(
+    lines <- c(
       "[mcp_servers.kitmcp]",
-      sprintf('command = "%s"', rscript),
-      sprintf('args = ["--vanilla", "--slave", "-e", "%s"]', expr),
-      sep = "\n"
-    ))
+      sprintf('command = "%s"', toml_esc(rscript)),
+      sprintf('args = ["--vanilla", "--slave", "-e", "%s"]', toml_esc(expr))
+    )
+    if (!is.null(ws_norm)) {
+      lines <- c(lines, "", "[mcp_servers.kitmcp.env]", sprintf('KITMCP_ROOT = "%s"', toml_esc(ws_norm)))
+    }
+    return(paste(lines, collapse = "\n"))
   }
 
   jsonlite::toJSON(list(mcpServers = list(kitmcp = entry)), pretty = TRUE, auto_unbox = TRUE)
 }
 
 kit_mcp_doctor <- function() {
-  pkgs <- c("jsonlite", "callr", "mcptools", "ellmer", "haven", "lavaan", "kits", "ggplot2")
+  pkgs <- c("kitmcp", "remotes", "jsonlite", "callr", "mcptools", "ellmer", "haven", "lavaan", "kits", "ggplot2")
   installed <- sapply(pkgs, requireNamespace, quietly = TRUE)
   rscript <- file.path(R.home("bin"), if (.Platform$OS.type == "windows") "Rscript.exe" else "Rscript")
+  rscript_norm <- normalizePath(rscript, winslash = "/", mustWork = FALSE)
+  libs <- normalizePath(.libPaths(), winslash = "/", mustWork = FALSE)
+  path_warns <- character(0)
+  for (p in c(rscript_norm, libs)) {
+    if (grepl("OneDrive", p, ignore.case = TRUE)) {
+      path_warns <- c(path_warns, paste("OneDrive path detected (may slow/lock R packages):", p))
+    }
+    if (any(utf8ToInt(enc2utf8(p)) > 127L)) {
+      path_warns <- c(path_warns, paste("Non-ASCII path detected:", p))
+    }
+  }
   list(
     r_version = as.character(getRversion()),
+    r_version_ok = getRversion() >= "4.1.0",
     os = Sys.info()[["sysname"]],
-    rscript_path = normalizePath(rscript, winslash = "/", mustWork = FALSE),
+    rscript_path = rscript_norm,
     rscript_exists = file.exists(rscript),
-    lib_paths = .libPaths(),
+    lib_paths = libs,
+    path_warnings = I(unique(path_warns)),
     packages = as.list(installed),
     recommended_engine = if (installed["mcptools"] && installed["ellmer"]) "mcptools" else "builtin"
   )

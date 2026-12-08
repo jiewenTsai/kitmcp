@@ -27,6 +27,9 @@ test_that("Science Kill Test 2: Degenerate CML, disconnected waves, and real ite
 
   root <- find_workshop_root()
   if (!is.null(root) && file.exists(file.path(root, "data/demo_real/demo2460.sav")) && requireNamespace("haven", quietly = TRUE)) {
+    old_root <- Sys.getenv("KITMCP_ROOT", unset = NA)
+    Sys.setenv(KITMCP_ROOT = root)
+    on.exit(if (is.na(old_root)) Sys.unsetenv("KITMCP_ROOT") else Sys.setenv(KITMCP_ROOT = old_root), add = TRUE)
     emo_items <- c("socA08", "socA09", "socA10", "socB06", "socB10", "socB11", "socB12", "socC11", "socC12", "socC13", "socC18")
     r_emo <- kit_score_wle(file.path(root, "data/demo_real/demo2460.sav"), id_col = "baby_id", wave_col = "wave", items = emo_items, out_dir = tmp)
     expect_equal(r_emo$status, "warning")
@@ -128,6 +131,9 @@ test_that("Engineering Kill Test 2+: Heavy tools leak 0 IDs and sanitize errors"
 
   root <- find_workshop_root()
   if (!is.null(root) && file.exists(file.path(root, "data/demo_real/demo2460.sav")) && requireNamespace("haven", quietly = TRUE)) {
+    old_root <- Sys.getenv("KITMCP_ROOT", unset = NA)
+    Sys.setenv(KITMCP_ROOT = root)
+    on.exit(if (is.na(old_root)) Sys.unsetenv("KITMCP_ROOT") else Sys.setenv(KITMCP_ROOT = old_root), add = TRUE)
     lan_items <- c(sprintf("lanA%02d", 1:6), sprintf("lanB%02d", 1:9), sprintf("lanC%02d", 1:9))
     r_lan <- kit_score_wle(file.path(root, "data/demo_real/demo2460.sav"), id_col = "baby_id", wave_col = "wave", items = lan_items, out_dir = tmp)
     expect_true(r_lan$status %in% c("ok", "warning"))

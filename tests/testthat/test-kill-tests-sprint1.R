@@ -57,6 +57,9 @@ test_that("Engineering Kill Test 2: Privacy firewall leaks 0 IDs on synthetic or
 
   root <- find_workshop_root()
   if (!is.null(root) && dir.exists(file.path(root, "data/demo_real")) && requireNamespace("haven", quietly = TRUE)) {
+    old_root <- Sys.getenv("KITMCP_ROOT", unset = NA)
+    Sys.setenv(KITMCP_ROOT = root)
+    on.exit(if (is.na(old_root)) Sys.unsetenv("KITMCP_ROOT") else Sys.setenv(KITMCP_ROOT = old_root), add = TRUE)
     demo_dir <- file.path(root, "data/demo_real")
     res <- kit_inspect_dir(demo_dir)
     expect_equal(res$status, "ok")

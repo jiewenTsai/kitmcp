@@ -16,6 +16,13 @@ kit_convert_file <- function(in_path,
       source_tool = "kitmcp::kit_convert_file"
     ))
   }
+  if (!is_path_allowed(ref$path) || (!is.null(out_dir) && nzchar(out_dir) && !is_path_allowed(out_dir))) {
+    return(kit_result(
+      status = "blocked",
+      blocked_reasons = "Path is outside the allowed workspace directory.",
+      source_tool = "kitmcp::kit_convert_file"
+    ))
+  }
 
   dest_dir <- kit_artifact_dir(out_dir)
   base_nm <- tools::file_path_sans_ext(basename(ref$path))
@@ -108,13 +115,14 @@ kit_convert_file <- function(in_path,
     }
 
     aid <- register_artifact(out_path, kind = "file", meta = list(n_rows = res$n_rows, n_cols = res$n_cols))
-    repro <- sprintf(
-      'd_conv <- read.csv("%s", check.names = FALSE)',
-      out_path
-    )
+    repro <- if (out_format == "sav") {
+      sprintf('d_conv <- haven::read_sav("%s")', out_path)
+    } else {
+      sprintf('d_conv <- read.csv("%s", check.names = FALSE)', out_path)
+    }
     append_repro_log(repro, out_dir = dest_dir)
 
-    repro_path <- sub("^/+", "", normalizePath(file.path(dest_dir, "kit_repro_log.R"), winslash = "/", mustWork = FALSE))
+    repro_uri <- encode_file_uri(file.path(dest_dir, "kit_repro_log.R"))
     kit_result(
       status = "ok",
       data = list(
@@ -124,7 +132,7 @@ kit_convert_file <- function(in_path,
         missing_code_audit = res$audit
       ),
       reproducible_r_code = repro,
-      source_tool = sprintf("[kitmcp::kit_convert_file](https://github.com/jiewenTsai/kitmcp/blob/main/R/tools_data.R) / [kit_repro_log.R](file:///%s)", repro_path)
+      source_tool = sprintf("[kitmcp::kit_convert_file](https://github.com/jiewenTsai/kitmcp/blob/main/R/tools_data.R) / [kit_repro_log.R](%s) (\u5957\u4ef6\uff1ahaven, callr, utils)", repro_uri)
     )
   }, error = function(e) {
     if (file.exists(out_path)) unlink(out_path)
@@ -160,6 +168,14 @@ kit_join_prepare <- function(files,
     return(kit_result(
       status = "blocked",
       blocked_reasons = "One or more input files or artifact_ids do not exist.",
+      source_tool = "kitmcp::kit_join_prepare"
+    ))
+  }
+  if (!all(vapply(resolved_paths, is_path_allowed, logical(1))) ||
+      (!is.null(out_dir) && nzchar(out_dir) && !is_path_allowed(out_dir))) {
+    return(kit_result(
+      status = "blocked",
+      blocked_reasons = "One or more paths are outside the allowed workspace directory.",
       source_tool = "kitmcp::kit_join_prepare"
     ))
   }
@@ -295,7 +311,7 @@ kit_join_prepare <- function(files,
     repro <- sprintf('d_join_%s <- read.csv("%s", check.names = FALSE)', mode, out_path)
     append_repro_log(repro, out_dir = dest_dir)
 
-    repro_path <- sub("^/+", "", normalizePath(file.path(dest_dir, "kit_repro_log.R"), winslash = "/", mustWork = FALSE))
+    repro_uri <- encode_file_uri(file.path(dest_dir, "kit_repro_log.R"))
     kit_result(
       status = "ok",
       data = list(
@@ -310,7 +326,7 @@ kit_join_prepare <- function(files,
         columns = I(res$columns)
       ),
       reproducible_r_code = repro,
-      source_tool = sprintf("[kitmcp::kit_join_prepare](https://github.com/jiewenTsai/kitmcp/blob/main/R/tools_data.R) / [kit_repro_log.R](file:///%s)", repro_path)
+      source_tool = sprintf("[kitmcp::kit_join_prepare](https://github.com/jiewenTsai/kitmcp/blob/main/R/tools_data.R) / [kit_repro_log.R](%s) (\u5957\u4ef6\uff1ahaven, callr, utils)", repro_uri)
     )
   }, error = function(e) {
     if (file.exists(out_path)) unlink(out_path)

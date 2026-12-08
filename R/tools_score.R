@@ -13,7 +13,10 @@ kit_score_wle <- function(artifact_id_or_path,
                           out_dir = NULL) {
   ref <- resolve_artifact(artifact_id_or_path)
   if (is.null(ref) || !file.exists(ref$path)) {
-    return(kit_result(status = "blocked", blocked_reasons = "Input file or artifact_id not found."))
+    return(kit_result(status = "blocked", blocked_reasons = "Input file or artifact_id not found.", source_tool = "kitmcp::kit_score_wle"))
+  }
+  if (!is_path_allowed(ref$path) || (!is.null(out_dir) && nzchar(out_dir) && !is_path_allowed(out_dir))) {
+    return(kit_result(status = "blocked", blocked_reasons = "Path is outside the allowed workspace directory.", source_tool = "kitmcp::kit_score_wle"))
   }
 
   val <- kit_validate_item_selection(items, dataset_source = dataset_source)
@@ -179,6 +182,10 @@ kit_score_wle <- function(artifact_id_or_path,
           )
         })
         rel_df <- do.call(rbind, rel_rows)
+        if (any(rel_df$n < 10L, na.rm = TRUE)) {
+          small_w <- rel_df$wave[rel_df$n < 10L]
+          return(list(blocked = TRUE, reason = sprintf("Per-wave cell size below minimum privacy threshold (10) in wave(s): %s", paste(small_w, collapse = ", "))))
+        }
         fit_df <- as.data.frame(item_obj$itemfit)
 
         # Save privacy-safe aggregate data for kit_plot (ONLY binned histogram n >= 10, item_fit, reliability; NO IDs)
@@ -230,7 +237,7 @@ kit_score_wle <- function(artifact_id_or_path,
     if (isTRUE(res$blocked)) {
       if (file.exists(wle_wide_path)) unlink(wle_wide_path)
       if (file.exists(agg_plot_path)) unlink(agg_plot_path)
-      return(kit_result(status = "blocked", blocked_reasons = res$reason))
+      return(kit_result(status = "blocked", blocked_reasons = res$reason, source_tool = "kitmcp::kit_score_wle"))
     }
 
     rel_df <- res$reliability
@@ -301,16 +308,25 @@ kit_score_wle <- function(artifact_id_or_path,
     )
 
     items_r <- paste(sprintf('"%s"', items), collapse = ", ")
+    read_expr <- if (tolower(tools::file_ext(ref$path)) == "sav") {
+      sprintf('df_in <- as.data.frame(haven::read_sav("%s"))', ref$path)
+    } else {
+      sprintf('df_in <- read.csv("%s", check.names = FALSE)', ref$path)
+    }
     repro <- c(
       'library(kits)',
-      sprintf('df_in <- read.csv("%s", check.names = FALSE)', ref$path),
+      read_expr,
       sprintf('items_vec <- c(%s)', items_r),
+      'kit_codes <- c(7777, 8888, 9995, 9996, 9999)',
       'X <- as.matrix(df_in[, items_vec, drop = FALSE])',
+      'X[X %in% kit_codes] <- NA_real_',
       'for (j in seq_len(ncol(X))) { m <- min(X[, j], na.rm = TRUE); if (is.finite(m) && m != 0) X[, j] <- X[, j] - m }',
       'item_obj <- kits_item(X, scale = "scale")',
-      sprintf('waves_u <- unique(df_in[["%s"]])', wave_col),
+      sprintf('waves_u <- unique(as.character(df_in[["%s"]]))', wave_col),
+      'w_num <- suppressWarnings(as.numeric(gsub("[^0-9.]", "", waves_u)))',
+      'if (!any(is.na(w_num)) && length(unique(w_num)) == length(waves_u)) waves_u <- waves_u[order(w_num)]',
       'rel_check <- do.call(rbind, lapply(seq_along(waves_u), function(i) {',
-      sprintf('  idx <- which(df_in[["%s"]] == waves_u[i])', wave_col),
+      sprintf('  idx <- which(as.character(df_in[["%s"]]) == waves_u[i])', wave_col),
       '  Xw <- X[idx, , drop = FALSE]; Xw <- Xw[, colSums(!is.na(Xw)) > 0, drop = FALSE]',
       '  r <- summary(item_obj, data = Xw, type = "reliability")$reliability',
       '  data.frame(time = i, wave = waves_u[i], ability_rel = r$bechger, error_var = r$error_var)',
@@ -318,7 +334,7 @@ kit_score_wle <- function(artifact_id_or_path,
     )
     append_repro_log(repro, out_dir = dest_dir)
 
-    repro_path <- sub("^/+", "", normalizePath(file.path(dest_dir, "kit_repro_log.R"), winslash = "/", mustWork = FALSE))
+    repro_uri <- encode_file_uri(file.path(dest_dir, "kit_repro_log.R"))
     kit_result(
       status = if (length(warns) > 0L) "warning" else "ok",
       data = list(
@@ -331,7 +347,7 @@ kit_score_wle <- function(artifact_id_or_path,
       ),
       warnings = warns,
       reproducible_r_code = paste(repro, collapse = "\n"),
-      source_tool = sprintf("[kitmcp::kit_score_wle](https://github.com/jiewenTsai/kitmcp/blob/main/R/tools_score.R) / [kit_repro_log.R](file:///%s) (kits PCM/WLE)", repro_path),
+      source_tool = sprintf("[kitmcp::kit_score_wle](https://github.com/jiewenTsai/kitmcp/blob/main/R/tools_score.R) / [kit_repro_log.R](%s) (\u5957\u4ef6\uff1akits, haven, callr)", repro_uri),
       disclaimer = "\u50c5\u4f9b\u7814\u7a76\u5206\u6790\u53c3\u8003\uff0c\u6975\u7aef\u5206\u6578\u3001\u5929\u82b1\u677f\u8207\u8de8\u6ce2\u6f02\u79fb\u8acb\u4f9d\u6e2c\u9a57\u8cc7\u8a0a\u5224\u8b80\uff1b\u53d7\u9650\u8cc7\u6599\u8acb\u7559\u672c\u6a5f\u52ff\u4e0a\u50b3\u96f2\u7aef\u3002"
     )
   }, error = function(e) {

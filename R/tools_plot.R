@@ -11,10 +11,18 @@ kit_plot <- function(kind = c("trajectory", "ability_dist", "item_fit"),
                      out_dir = NULL) {
   kind <- match.arg(kind)
   ref <- resolve_artifact(score_artifact_id)
+  if (!is_path_allowed(ref$path) || (!is.null(out_dir) && nzchar(out_dir) && !is_path_allowed(out_dir))) {
+    return(kit_result(
+      status = "blocked",
+      blocked_reasons = "Path is outside the allowed workspace directory.",
+      source_tool = "kitmcp::kit_plot"
+    ))
+  }
   if (is.null(ref) || is.null(ref$meta$agg_plot_path) || !file.exists(ref$meta$agg_plot_path)) {
     return(kit_result(
       status = "blocked",
-      blocked_reasons = "Valid score_artifact_id with aggregate plot metadata is required."
+      blocked_reasons = "Valid score_artifact_id with aggregate plot metadata is required.",
+      source_tool = "kitmcp::kit_plot"
     ))
   }
 
@@ -50,7 +58,10 @@ kit_plot <- function(kind = c("trajectory", "ability_dist", "item_fit"),
           if (is.null(df) || nrow(df) == 0L) {
             return(list(blocked = TRUE, reason = "No histogram bins meet minimum cell size (n >= 10) for privacy-safe plotting."))
           }
-          df$wave <- factor(df$wave, levels = unique(agg$reliability$wave))
+          all_waves <- unique(agg$reliability$wave)
+          kept_waves <- unique(as.character(df$wave))
+          dropped_waves <- setdiff(all_waves, kept_waves)
+          df$wave <- factor(df$wave, levels = all_waves)
           p <- ggplot2::ggplot(df, ggplot2::aes(x = mid, y = count)) +
             ggplot2::geom_col(width = 0.45, fill = "#3182ce", alpha = 0.85) +
             ggplot2::facet_wrap(~ wave, scales = "free_y") +
@@ -60,6 +71,8 @@ kit_plot <- function(kind = c("trajectory", "ability_dist", "item_fit"),
               y = "Count"
             ) +
             ggplot2::theme_minimal(base_size = 12)
+          ggplot2::ggsave(dst_png, plot = p, width = 7.5, height = 4.8, dpi = 150, bg = "white")
+          return(list(blocked = FALSE, file = dst_png, dropped_waves = dropped_waves))
         } else {
           df <- agg$item_fit
           df <- df[is.finite(df$infit), , drop = FALSE]
@@ -90,21 +103,26 @@ kit_plot <- function(kind = c("trajectory", "ability_dist", "item_fit"),
     )
 
     if (isTRUE(res$blocked)) {
-      return(kit_result(status = "blocked", blocked_reasons = res$reason))
+      return(kit_result(status = "blocked", blocked_reasons = res$reason, source_tool = "kitmcp::kit_plot"))
     }
 
+    warns <- character(0)
+    if (!is.null(res$dropped_waves) && length(res$dropped_waves) > 0L) {
+      warns <- c(warns, sprintf("Wave(s) suppressed in ability_dist because no histogram bin met n >= 10: %s", paste(res$dropped_waves, collapse = ", ")))
+    }
     aid <- register_artifact(png_path, kind = paste0("plot_", kind), meta = list(kind = kind))
-    png_norm <- sub("^/+", "", normalizePath(png_path, winslash = "/", mustWork = FALSE))
+    png_uri <- encode_file_uri(png_path)
     kit_result(
-      status = "ok",
+      status = if (length(warns) > 0L) "warning" else "ok",
       data = list(
         plot_artifact_id = aid,
         plot_kind = kind,
         plot_path = png_path
       ),
+      warnings = warns,
       source_tool = sprintf(
-        "[%s](file:///%s) / [kitmcp::kit_plot](https://github.com/jiewenTsai/kitmcp/blob/main/R/tools_plot.R) (kind=%s, ggplot2)",
-        basename(png_path), png_norm, kind
+        "[%s](%s) / [kitmcp::kit_plot](https://github.com/jiewenTsai/kitmcp/blob/main/R/tools_plot.R) (\u5957\u4ef6\uff1aggplot2, callr; kind=%s)",
+        basename(png_path), png_uri, kind
       ),
       disclaimer = "\u672c\u5716\u50c5\u542b n >= 10 \u53bb\u8b58\u5225\u5316\u5f59\u7e3d\u7d71\u8a08\uff0c\u4e0d\u542b\u53d7\u8a66\u8005\u500b\u8cc7\uff1b\u8acb\u4f9d\u539f\u8cc7\u6599\u5eab IRB \u8207 DUA \u898f\u7bc4\u4f7f\u7528\u3002"
     )

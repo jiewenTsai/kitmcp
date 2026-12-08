@@ -1,5 +1,51 @@
 # Guardrails: status state machine, error sanitizer, minimum cell size gate, provenance footer
 
+encode_file_uri <- function(path) {
+  norm <- sub("^/+", "", normalizePath(path, winslash = "/", mustWork = FALSE))
+  parts <- strsplit(norm, "/", fixed = TRUE)[[1L]]
+  enc_parts <- vapply(parts, function(seg) {
+    if (grepl("^[A-Za-z]:$", seg)) seg else utils::URLencode(seg, reserved = FALSE)
+  }, character(1))
+  paste0("file:///", paste(enc_parts, collapse = "/"))
+}
+
+kit_allowed_roots <- function(allow_artifact_dir = TRUE) {
+  roots <- character(0)
+  env_root <- Sys.getenv("KITMCP_ROOT", unset = "")
+  if (nzchar(env_root)) {
+    roots <- c(roots, normalizePath(env_root, winslash = "/", mustWork = FALSE))
+  } else {
+    roots <- c(roots, normalizePath(getwd(), winslash = "/", mustWork = FALSE))
+  }
+  if (isTRUE(allow_artifact_dir)) {
+    roots <- c(
+      roots,
+      normalizePath(tempdir(), winslash = "/", mustWork = FALSE),
+      normalizePath(kit_artifact_dir(NULL), winslash = "/", mustWork = FALSE)
+    )
+    cache_dir <- Sys.getenv("KITMCP_CACHE_DIR", unset = "")
+    if (nzchar(cache_dir)) {
+      roots <- c(roots, normalizePath(cache_dir, winslash = "/", mustWork = FALSE))
+    }
+  }
+  unique(sub("/+$", "", roots))
+}
+
+is_path_allowed <- function(path, allow_artifact_dir = TRUE) {
+  if (is.null(path) || !is.character(path) || length(path) != 1L || !nzchar(path)) {
+    return(FALSE)
+  }
+  norm_p <- sub("/+$", "", normalizePath(path, winslash = "/", mustWork = FALSE))
+  roots <- kit_allowed_roots(allow_artifact_dir = allow_artifact_dir)
+  if (.Platform$OS.type == "windows") {
+    norm_p <- tolower(norm_p)
+    roots <- tolower(roots)
+  }
+  any(vapply(roots, function(r) {
+    identical(norm_p, r) || startsWith(norm_p, paste0(r, "/"))
+  }, logical(1)))
+}
+
 format_clickable_source <- function(source_tool) {
   if (is.null(source_tool) || !nzchar(source_tool)) {
     return("[kitmcp](https://github.com/jiewenTsai/kitmcp)")
@@ -60,7 +106,11 @@ kit_result <- function(status = c("ok", "warning", "blocked"),
     blocked_reasons = I(as.character(blocked_reasons)),
     data = data,
     reproducible_r_code = reproducible_r_code,
-    provenance_footer = footer
+    provenance_footer = footer,
+    output_structure = list(
+      sections = c("summary_metrics", "warnings_or_blocked", "reproducible_r_code", "provenance_footer"),
+      privacy_rule = "Never print raw participant rows or IDs."
+    )
   )
 }
 

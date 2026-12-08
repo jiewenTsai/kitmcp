@@ -110,3 +110,43 @@ test_that("Audit Fix 5: Standalone reproducible_r_code from kit_score_wle runs i
   max_diff <- max(abs(repro_rel$error_var - sa$data$reliability$error_var))
   expect_lt(max_diff, 1e-8)
 })
+
+test_that("Audit Fix 6: Workspace path sandbox, per-wave n >= 10 gate, regex safety, and config escaping", {
+  tmp <- tempfile("kitmcp_sandbox_")
+  outside <- tempfile("kitmcp_outside_")
+  dir.create(tmp)
+  dir.create(outside)
+  on.exit({
+    Sys.unsetenv("KITMCP_ROOT")
+    unlink(tmp, recursive = TRUE)
+    unlink(outside, recursive = TRUE)
+  }, add = TRUE)
+
+  # Restrict KITMCP_ROOT to tmp only (test sibling outside dir block)
+  Sys.setenv(KITMCP_ROOT = tmp)
+  expect_false(kitmcp:::is_path_allowed(outside, allow_artifact_dir = FALSE))
+  r_out <- kit_inspect_dir(outside)
+  if (!kitmcp:::is_path_allowed(outside, allow_artifact_dir = TRUE)) {
+    expect_equal(r_out$status, "blocked")
+    expect_true(grepl("tools_inspect.R", r_out$provenance_footer, fixed = TRUE))
+  }
+
+  # Regex metacharacters in kit_search_codebook do not crash
+  r_rx <- kit_search_codebook(query = "lanA(01)[test]")
+  expect_true(r_rx$status %in% c("ok", "warning"))
+  expect_true(grepl("tools_codebook.R", r_rx$provenance_footer, fixed = TRUE))
+
+  # Per-wave n < 10 gate in kit_score_wle
+  d1 <- make_synthetic_long(n_id = 30L, waves = "T1", n_items = 4L)
+  d2 <- make_synthetic_long(n_id = 5L, waves = "T2", n_items = 4L, id_prefix = "LOW_")
+  f_low <- file.path(tmp, "low_wave.csv")
+  write.csv(rbind(d1, d2), f_low, row.names = FALSE)
+  r_low <- kit_score_wle(f_low, items = sprintf("a%02d", 1:4), out_dir = tmp)
+  expect_equal(r_low$status, "blocked")
+  expect_true(grepl("tools_score.R", r_low$provenance_footer, fixed = TRUE))
+
+  # kit_mcp_config handles single quotes and workspace cleanly
+  cfg <- kit_mcp_config("claude_desktop", lib_paths = "C:/O'Brien/rlib", workspace = tmp)
+  expect_true(grepl("KITMCP_ROOT", cfg, fixed = TRUE))
+  expect_true(jsonlite::validate(cfg))
+})

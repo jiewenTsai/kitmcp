@@ -3,6 +3,13 @@
 # NEVER returns participant IDs or raw response rows
 
 kit_inspect_dir <- function(path, max_full_read_mb = 50) {
+  if (!is_path_allowed(path)) {
+    return(kit_result(
+      status = "blocked",
+      blocked_reasons = "Target directory is outside the allowed workspace directory.",
+      source_tool = "kitmcp::kit_inspect_dir"
+    ))
+  }
   if (!dir.exists(path)) {
     return(kit_result(
       status = "blocked",
@@ -31,6 +38,20 @@ kit_inspect_dir <- function(path, max_full_read_mb = 50) {
 
             if (large_file && ext == "sav") {
               d <- suppressPackageStartupMessages(haven::read_sav(f, n_max = 0))
+              return(list(
+                file = basename(f),
+                ext = ext,
+                size_mb = round(size_mb, 2),
+                schema_only = TRUE,
+                dataset_family = if (any(grepl("^language[0-9]", names(d)))) "data3_caregiver" else if (any(grepl("^lan[ABC]|^soc[ABC]", names(d)))) "data1_parent" else "other",
+                n_rows = NA_integer_,
+                n_cols = ncol(d),
+                columns = I(names(d)),
+                kit_missing_code_cells = NA_integer_
+              ))
+            }
+            if (large_file && ext == "csv") {
+              d <- utils::read.csv(f, nrows = 0, check.names = FALSE, stringsAsFactors = FALSE)
               return(list(
                 file = basename(f),
                 ext = ext,
@@ -106,7 +127,7 @@ kit_inspect_dir <- function(path, max_full_read_mb = 50) {
       status = if (length(warns) > 0) "warning" else "ok",
       data = list(n_files = length(res$files), files = res$files),
       warnings = warns,
-      source_tool = "kitmcp::kit_inspect_dir"
+      source_tool = "kitmcp::kit_inspect_dir (\u5957\u4ef6\uff1ahaven, callr)"
     )
   }, error = function(e) {
     sanitize_error(e, code = "ERR_INSPECT_DIR")
