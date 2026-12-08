@@ -10,7 +10,11 @@ kit_convert_file <- function(in_path,
   out_format <- match.arg(out_format)
   ref <- resolve_artifact(in_path)
   if (is.null(ref) || !file.exists(ref$path)) {
-    return(kit_result(status = "blocked", blocked_reasons = "Input file or artifact_id not found."))
+    return(kit_result(
+      status = "blocked",
+      blocked_reasons = "Input file or artifact_id not found.",
+      source_tool = "kitmcp::kit_convert_file"
+    ))
   }
 
   dest_dir <- kit_artifact_dir(out_dir)
@@ -98,7 +102,8 @@ kit_convert_file <- function(in_path,
       return(kit_result(
         status = "blocked",
         data = list(residual_out_of_range_vars = I(res$out_of_range), missing_code_audit = res$audit),
-        blocked_reasons = res$reason
+        blocked_reasons = res$reason,
+        source_tool = "kitmcp::kit_convert_file"
       ))
     }
 
@@ -109,6 +114,7 @@ kit_convert_file <- function(in_path,
     )
     append_repro_log(repro, out_dir = dest_dir)
 
+    repro_path <- sub("^/+", "", normalizePath(file.path(dest_dir, "kit_repro_log.R"), winslash = "/", mustWork = FALSE))
     kit_result(
       status = "ok",
       data = list(
@@ -117,7 +123,8 @@ kit_convert_file <- function(in_path,
         n_cols = res$n_cols,
         missing_code_audit = res$audit
       ),
-      reproducible_r_code = repro
+      reproducible_r_code = repro,
+      source_tool = sprintf("[kitmcp::kit_convert_file](https://github.com/jiewenTsai/kitmcp/blob/main/R/tools_data.R) / [kit_repro_log.R](file:///%s)", repro_path)
     )
   }, error = function(e) {
     if (file.exists(out_path)) unlink(out_path)
@@ -137,7 +144,11 @@ kit_join_prepare <- function(files,
   join_type <- match.arg(join_type)
 
   if (length(files) != length(waves) || length(files) < 2L) {
-    return(kit_result(status = "blocked", blocked_reasons = "Provide at least 2 files with matching wave names."))
+    return(kit_result(
+      status = "blocked",
+      blocked_reasons = "Provide at least 2 files with matching wave names.",
+      source_tool = "kitmcp::kit_join_prepare"
+    ))
   }
 
   resolved_paths <- vapply(files, function(f) {
@@ -146,7 +157,11 @@ kit_join_prepare <- function(files,
   }, character(1))
 
   if (any(!nzchar(resolved_paths)) || any(!file.exists(resolved_paths))) {
-    return(kit_result(status = "blocked", blocked_reasons = "One or more input files or artifact_ids do not exist."))
+    return(kit_result(
+      status = "blocked",
+      blocked_reasons = "One or more input files or artifact_ids do not exist.",
+      source_tool = "kitmcp::kit_join_prepare"
+    ))
   }
 
   dest_dir <- kit_artifact_dir(out_dir)
@@ -262,7 +277,11 @@ kit_join_prepare <- function(files,
 
     if (isTRUE(res$blocked)) {
       if (file.exists(out_path)) unlink(out_path)
-      return(kit_result(status = "blocked", blocked_reasons = res$reason))
+      return(kit_result(
+        status = "blocked",
+        blocked_reasons = res$reason,
+        source_tool = "kitmcp::kit_join_prepare"
+      ))
     }
 
     aid <- register_artifact(out_path, kind = paste0("join_", mode), meta = list(
@@ -276,6 +295,7 @@ kit_join_prepare <- function(files,
     repro <- sprintf('d_join_%s <- read.csv("%s", check.names = FALSE)', mode, out_path)
     append_repro_log(repro, out_dir = dest_dir)
 
+    repro_path <- sub("^/+", "", normalizePath(file.path(dest_dir, "kit_repro_log.R"), winslash = "/", mustWork = FALSE))
     kit_result(
       status = "ok",
       data = list(
@@ -289,7 +309,8 @@ kit_join_prepare <- function(files,
         duplicate_key_check = "passed",
         columns = I(res$columns)
       ),
-      reproducible_r_code = repro
+      reproducible_r_code = repro,
+      source_tool = sprintf("[kitmcp::kit_join_prepare](https://github.com/jiewenTsai/kitmcp/blob/main/R/tools_data.R) / [kit_repro_log.R](file:///%s)", repro_path)
     )
   }, error = function(e) {
     if (file.exists(out_path)) unlink(out_path)

@@ -152,7 +152,8 @@ kit_search_codebook <- function(query = "", domain = NULL, wave = NULL) {
     data = list(
       n_matched = nrow(cb),
       items = cb
-    )
+    ),
+    source_tool = "kitmcp::kit_search_codebook"
   )
 }
 
@@ -208,7 +209,8 @@ kit_validate_item_selection <- function(items, dataset_source = "data1", allow_c
     return(kit_result(
       status = "blocked",
       data = list(violating_items = I(unique(c(bad_src$var_name, ineligible$var_name)))),
-      blocked_reasons = blocked
+      blocked_reasons = blocked,
+      source_tool = "kitmcp::kit_validate_item_selection"
     ))
   }
 
@@ -220,6 +222,7 @@ kit_validate_item_selection <- function(items, dataset_source = "data1", allow_c
   kit_result(
     status = if (length(warns) > 0) "warning" else "ok",
     data = list(n_items = length(items), subscale_groups = I(groups)),
-    warnings = warns
+    warnings = warns,
+    source_tool = "kitmcp::kit_validate_item_selection"
   )
 }

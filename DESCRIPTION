@@ -19,5 +19,7 @@ Suggests:
     kits,
     ggplot2,
     testthat (>= 3.0.0)
+Remotes:
+    jiewenTsai/kits
 Encoding: UTF-8
 RoxygenNote: 7.3.2

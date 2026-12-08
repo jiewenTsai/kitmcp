@@ -6,7 +6,8 @@ kit_inspect_dir <- function(path, max_full_read_mb = 50) {
   if (!dir.exists(path)) {
     return(kit_result(
       status = "blocked",
-      blocked_reasons = "Target directory does not exist."
+      blocked_reasons = "Target directory does not exist.",
+      source_tool = "kitmcp::kit_inspect_dir"
     ))
   }
 
@@ -104,7 +105,8 @@ kit_inspect_dir <- function(path, max_full_read_mb = 50) {
     kit_result(
       status = if (length(warns) > 0) "warning" else "ok",
       data = list(n_files = length(res$files), files = res$files),
-      warnings = warns
+      warnings = warns,
+      source_tool = "kitmcp::kit_inspect_dir"
     )
   }, error = function(e) {
     sanitize_error(e, code = "ERR_INSPECT_DIR")
