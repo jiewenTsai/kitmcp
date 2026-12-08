@@ -16,9 +16,9 @@ kit_result <- function(status = c("ok", "warning", "blocked"),
   }
 
   footer <- if (!is.null(disclaimer) && nzchar(disclaimer)) {
-    sprintf("[來源：%s ｜ 警語：%s]", source_tool, disclaimer)
+    sprintf("[\u4f86\u6e90\uff1a%s \uff5c \u8b66\u8a9e\uff1a%s]", source_tool, disclaimer)
   } else {
-    sprintf("[來源：%s]", source_tool)
+    sprintf("[\u4f86\u6e90\uff1a%s]", source_tool)
   }
 
   list(

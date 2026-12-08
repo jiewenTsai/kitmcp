@@ -6,7 +6,7 @@ kit_codebook_table <- function() {
     domain = "lan",
     subscale_group = "lan",
     subscale = c(rep("prelinguistic", 4), "comprehension", "expression"),
-    label_zh = c(rep("語言發展 前語言期溝通", 4), "語言發展 語言理解", "語言發展 語言表達"),
+    label_zh = c(rep("\u8a9e\u8a00\u767c\u5c55 \u524d\u8a9e\u8a00\u671f\u6e9d\u901a", 4), "\u8a9e\u8a00\u767c\u5c55 \u8a9e\u8a00\u7406\u89e3", "\u8a9e\u8a00\u767c\u5c55 \u8a9e\u8a00\u8868\u9054"),
     dataset_source = "data1",
     waves = "M24",
     scale_min = 1L,
@@ -23,7 +23,7 @@ kit_codebook_table <- function() {
     domain = "lan",
     subscale_group = "lan",
     subscale = c("comprehension", rep("expression", 5), rep("emergent_literacy", 3)),
-    label_zh = c("語言發展 語言理解", rep("語言發展 語言表達", 5), rep("語言發展 讀寫萌發", 3)),
+    label_zh = c("\u8a9e\u8a00\u767c\u5c55 \u8a9e\u8a00\u7406\u89e3", rep("\u8a9e\u8a00\u767c\u5c55 \u8a9e\u8a00\u8868\u9054", 5), rep("\u8a9e\u8a00\u767c\u5c55 \u8b80\u5beb\u840c\u767c", 3)),
     dataset_source = "data1",
     waves = "M36,M48,M60",
     scale_min = 1L,
@@ -40,7 +40,7 @@ kit_codebook_table <- function() {
     domain = "lan",
     subscale_group = "lan",
     subscale = c(rep("comprehension", 2), rep("expression", 4), rep("emergent_literacy", 3)),
-    label_zh = c(rep("語言發展 語言理解 共同題", 2), rep("語言發展 語言表達 共同題", 4), rep("語言發展 讀寫萌發 共同題", 3)),
+    label_zh = c(rep("\u8a9e\u8a00\u767c\u5c55 \u8a9e\u8a00\u7406\u89e3 \u5171\u540c\u984c", 2), rep("\u8a9e\u8a00\u767c\u5c55 \u8a9e\u8a00\u8868\u9054 \u5171\u540c\u984c", 4), rep("\u8a9e\u8a00\u767c\u5c55 \u8b80\u5beb\u840c\u767c \u5171\u540c\u984c", 3)),
     dataset_source = "data1",
     waves = "M24,M36,M48,M60",
     scale_min = 1L,
@@ -57,7 +57,7 @@ kit_codebook_table <- function() {
     domain = "emo",
     subscale_group = "emo_au",
     subscale = c("awareness", "awareness", "understanding", "awareness", "understanding", "understanding", "understanding", "awareness", "awareness", "understanding", "understanding"),
-    label_zh = c("情緒覺察", "情緒覺察", "情緒理解", "情緒覺察", rep("情緒理解", 3), rep("情緒覺察 共同題", 2), rep("情緒理解 社會參照 共同題", 2)),
+    label_zh = c("\u60c5\u7dd2\u89ba\u5bdf", "\u60c5\u7dd2\u89ba\u5bdf", "\u60c5\u7dd2\u7406\u89e3", "\u60c5\u7dd2\u89ba\u5bdf", rep("\u60c5\u7dd2\u7406\u89e3", 3), rep("\u60c5\u7dd2\u89ba\u5bdf \u5171\u540c\u984c", 2), rep("\u60c5\u7dd2\u7406\u89e3 \u793e\u6703\u53c3\u7167 \u5171\u540c\u984c", 2)),
     dataset_source = "data1",
     waves = c(rep("M24", 3), rep("M36,M48,M60", 4), rep("M24,M36,M48,M60", 4)),
     scale_min = 1L,
@@ -74,7 +74,7 @@ kit_codebook_table <- function() {
     domain = "emo",
     subscale_group = "emo_reg",
     subscale = "regulation",
-    label_zh = "情緒調節",
+    label_zh = "\u60c5\u7dd2\u8abf\u7bc0",
     dataset_source = "data1",
     waves = "M36,M48,M60",
     scale_min = 1L,
@@ -91,7 +91,7 @@ kit_codebook_table <- function() {
     domain = "soc_negative",
     subscale_group = "soc_negative",
     subscale = "negative_emotion",
-    label_zh = "負向情緒 禁用於正向情緒加總",
+    label_zh = "\u8ca0\u5411\u60c5\u7dd2 \u7981\u7528\u65bc\u6b63\u5411\u60c5\u7dd2\u52a0\u7e3d",
     dataset_source = "data1",
     waves = "M36,M48,M60",
     scale_min = 1L,
@@ -108,7 +108,7 @@ kit_codebook_table <- function() {
     domain = "home_language_env",
     subscale_group = "home_language_env",
     subscale = "caregiver_language_use",
-    label_zh = "教保問卷 家庭語言環境 非幼兒語言發展",
+    label_zh = "\u6559\u4fdd\u554f\u5377 \u5bb6\u5ead\u8a9e\u8a00\u74b0\u5883 \u975e\u5e7c\u5152\u8a9e\u8a00\u767c\u5c55",
     dataset_source = "data3",
     waves = "M36,M48",
     scale_min = 1L,
@@ -133,7 +133,7 @@ kit_search_codebook <- function(query = "", domain = NULL, wave = NULL) {
     cb <- cb[grepl(wave, cb$waves, ignore.case = TRUE), , drop = FALSE]
   }
   if (!is.null(query) && nzchar(query)) {
-    terms <- unlist(strsplit(trimws(query), "[[:space:],、，;；]+"))
+    terms <- unlist(strsplit(trimws(query), "[[:space:],\u3001\uff0c;\uff1b]+"))
     terms <- terms[nzchar(terms)]
     hit <- rep(FALSE, nrow(cb))
     for (tm in terms) {

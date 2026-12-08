@@ -30,7 +30,7 @@ kit_score_wle <- function(artifact_id_or_path,
     res <- callr::r(
       function(src_path, id_c, wave_c, it_cols, dst_wide, dst_agg, lib_paths) {
         .libPaths(lib_paths)
-        suppressPackageStartupMessages(library(kits))
+        suppressPackageStartupMessages(loadNamespace("kits"))
 
         ext <- tolower(tools::file_ext(src_path))
         d <- if (ext == "sav") {
@@ -167,12 +167,12 @@ kit_score_wle <- function(artifact_id_or_path,
             n = nrow(s),
             floor = mean(s$raw == 0, na.rm = TRUE),
             ceiling = mean(s$raw == s$raw_max, na.rm = TRUE),
-            alpha = if (is.null(m)) NA_real_ else m$alpha,
-            omega = if (is.null(m)) NA_real_ else m$omega,
+            alpha = if (is.null(m) || is.null(m$alpha)) NA_real_ else as.numeric(m$alpha),
+            omega = if (is.null(m) || is.null(m$omega)) NA_real_ else as.numeric(m$omega),
             separation = sep,
-            ability_rel = if (is.null(m)) NA_real_ else m$bechger,
+            ability_rel = if (is.null(m) || is.null(m$bechger)) NA_real_ else as.numeric(m$bechger),
             var_wle = vw,
-            error_var = if (is.null(m)) NA_real_ else m$error_var,
+            error_var = if (is.null(m) || is.null(m$error_var)) NA_real_ else as.numeric(m$error_var),
             mean_theta = mean(s$theta, na.rm = TRUE),
             se_mean_theta = stats::sd(s$theta, na.rm = TRUE) / sqrt(sum(!is.na(s$theta))),
             stringsAsFactors = FALSE
@@ -331,7 +331,7 @@ kit_score_wle <- function(artifact_id_or_path,
       warnings = warns,
       reproducible_r_code = paste(repro, collapse = "\n"),
       source_tool = "kitmcp::kit_score_wle (kits PCM/WLE)",
-      disclaimer = "僅供研究分析參考，極端分數、天花板與跨波漂移請依測驗資訊判讀；受限資料請留本機勿上傳雲端。"
+      disclaimer = "\u50c5\u4f9b\u7814\u7a76\u5206\u6790\u53c3\u8003\uff0c\u6975\u7aef\u5206\u6578\u3001\u5929\u82b1\u677f\u8207\u8de8\u6ce2\u6f02\u79fb\u8acb\u4f9d\u6e2c\u9a57\u8cc7\u8a0a\u5224\u8b80\uff1b\u53d7\u9650\u8cc7\u6599\u8acb\u7559\u672c\u6a5f\u52ff\u4e0a\u50b3\u96f2\u7aef\u3002"
     )
   }, error = function(e) {
     if (file.exists(wle_wide_path)) unlink(wle_wide_path)

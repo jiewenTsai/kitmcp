@@ -1,6 +1,10 @@
 # Privacy-safe aggregate plotting tool: kit_plot
 # Renders PNG figures using ggplot2 inside callr subprocess; NEVER plots individual points or IDs
 
+if (getRversion() >= "2.15.1") {
+  utils::globalVariables(c("wave", "mean_theta", "ymin", "ymax", "mid", "count", "infit", "item_id"))
+}
+
 kit_plot <- function(kind = c("trajectory", "ability_dist", "item_fit"),
                      score_artifact_id,
                      title = NULL,
@@ -21,7 +25,9 @@ kit_plot <- function(kind = c("trajectory", "ability_dist", "item_fit"),
     res <- callr::r(
       function(agg_rds, p_kind, p_title, dst_png, lib_paths) {
         .libPaths(lib_paths)
-        suppressPackageStartupMessages(library(ggplot2))
+        if (!requireNamespace("ggplot2", quietly = TRUE)) {
+          stop("Package 'ggplot2' is required for kit_plot.")
+        }
         agg <- readRDS(agg_rds)
 
         if (p_kind == "trajectory") {
@@ -29,48 +35,48 @@ kit_plot <- function(kind = c("trajectory", "ability_dist", "item_fit"),
           df$wave <- factor(df$wave, levels = df$wave)
           df$ymin <- df$mean_theta - 1.96 * df$se_mean_theta
           df$ymax <- df$mean_theta + 1.96 * df$se_mean_theta
-          p <- ggplot(df, aes(x = wave, y = mean_theta, group = 1)) +
-            geom_ribbon(aes(ymin = ymin, ymax = ymax), alpha = 0.2, fill = "#2b6cb0") +
-            geom_line(linewidth = 1.1, color = "#2b6cb0") +
-            geom_point(size = 3, color = "#1a365d") +
-            labs(
+          p <- ggplot2::ggplot(df, ggplot2::aes(x = wave, y = mean_theta, group = 1)) +
+            ggplot2::geom_ribbon(ggplot2::aes(ymin = ymin, ymax = ymax), alpha = 0.2, fill = "#2b6cb0") +
+            ggplot2::geom_line(linewidth = 1.1, color = "#2b6cb0") +
+            ggplot2::geom_point(size = 3, color = "#1a365d") +
+            ggplot2::labs(
               title = if (!is.null(p_title)) p_title else "Mean WLE Trajectory (95% CI)",
               x = "Wave",
               y = "Mean Ability (logit)"
             ) +
-            theme_minimal(base_size = 13)
+            ggplot2::theme_minimal(base_size = 13)
         } else if (p_kind == "ability_dist") {
           df <- agg$bins
           if (is.null(df) || nrow(df) == 0L) {
             return(list(blocked = TRUE, reason = "No histogram bins meet minimum cell size (n >= 10) for privacy-safe plotting."))
           }
           df$wave <- factor(df$wave, levels = unique(agg$reliability$wave))
-          p <- ggplot(df, aes(x = mid, y = count)) +
-            geom_col(width = 0.45, fill = "#3182ce", alpha = 0.85) +
-            facet_wrap(~ wave, scales = "free_y") +
-            labs(
+          p <- ggplot2::ggplot(df, ggplot2::aes(x = mid, y = count)) +
+            ggplot2::geom_col(width = 0.45, fill = "#3182ce", alpha = 0.85) +
+            ggplot2::facet_wrap(~ wave, scales = "free_y") +
+            ggplot2::labs(
               title = if (!is.null(p_title)) p_title else "Binned Ability Distribution (n >= 10 per bin)",
               x = "Ability (logit)",
               y = "Count"
             ) +
-            theme_minimal(base_size = 12)
+            ggplot2::theme_minimal(base_size = 12)
         } else {
           df <- agg$item_fit
           df <- df[is.finite(df$infit), , drop = FALSE]
           df$item_id <- factor(df$item_id, levels = rev(df$item_id))
-          p <- ggplot(df, aes(x = infit, y = item_id)) +
-            geom_vline(xintercept = c(0.7, 1.3), linetype = "dashed", color = "#c53030") +
-            geom_vline(xintercept = 1.0, linetype = "dotted", color = "#718096") +
-            geom_point(size = 2.8, color = "#2b6cb0") +
-            labs(
+          p <- ggplot2::ggplot(df, ggplot2::aes(x = infit, y = item_id)) +
+            ggplot2::geom_vline(xintercept = c(0.7, 1.3), linetype = "dashed", color = "#c53030") +
+            ggplot2::geom_vline(xintercept = 1.0, linetype = "dotted", color = "#718096") +
+            ggplot2::geom_point(size = 2.8, color = "#2b6cb0") +
+            ggplot2::labs(
               title = if (!is.null(p_title)) p_title else "Item Infit MNSQ Diagnostics",
               x = "Infit MNSQ (acceptable: 0.7 - 1.3)",
               y = "Item"
             ) +
-            theme_minimal(base_size = 12)
+            ggplot2::theme_minimal(base_size = 12)
         }
 
-        ggsave(dst_png, plot = p, width = 7.5, height = 4.8, dpi = 150, bg = "white")
+        ggplot2::ggsave(dst_png, plot = p, width = 7.5, height = 4.8, dpi = 150, bg = "white")
         list(blocked = FALSE, file = dst_png)
       },
       args = list(
@@ -96,7 +102,7 @@ kit_plot <- function(kind = c("trajectory", "ability_dist", "item_fit"),
         plot_path = png_path
       ),
       source_tool = sprintf("kitmcp::kit_plot (kind=%s, ggplot2)", kind),
-      disclaimer = "本圖僅含 n >= 10 去識別化彙總統計，不含受試者個資；請依原資料庫 IRB 與 DUA 規範使用。"
+      disclaimer = "\u672c\u5716\u50c5\u542b n >= 10 \u53bb\u8b58\u5225\u5316\u5f59\u7e3d\u7d71\u8a08\uff0c\u4e0d\u542b\u53d7\u8a66\u8005\u500b\u8cc7\uff1b\u8acb\u4f9d\u539f\u8cc7\u6599\u5eab IRB \u8207 DUA \u898f\u7bc4\u4f7f\u7528\u3002"
     )
   }, error = function(e) {
     if (file.exists(png_path)) unlink(png_path)

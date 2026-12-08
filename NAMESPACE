@@ -1,3 +1,4 @@
+importFrom("stats", "setNames")
 export(kit_mcp_serve)
 export(kit_mcp_config)
 export(kit_mcp_config_path)

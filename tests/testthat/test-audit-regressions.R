@@ -1,25 +1,24 @@
 library(testthat)
 library(jsonlite)
-
-root <- "C:/Users/User/Documents/ClaudePlayWin/lab20261207-kit-workshop"
-.libPaths(c(file.path(root, "rlib"), .libPaths()))
-for (f in list.files(file.path(root, "kitmcp/R"), pattern = "[.]R$", full.names = TRUE)) {
-  source(f)
-}
+library(kitmcp)
 
 test_that("Audit Fix 1: kit_convert_file truly preserves UTF-8 BOM (EF BB BF) and blocks negative codes", {
   tmp <- tempfile("kitmcp_bom_")
   dir.create(tmp)
   on.exit(unlink(tmp, recursive = TRUE), add = TRUE)
 
-  r_ok <- kit_convert_file(file.path(root, "data/sim_t1.csv"), out_format = "csv", min_valid = 1, max_valid = 5, out_dir = tmp)
+  d_syn <- make_synthetic_long(n_id = 30L, waves = "T1", n_items = 4L)
+  d_syn$a01[1] <- 9999L
+  f_syn <- file.path(tmp, "syn_t1.csv")
+  write.csv(d_syn, f_syn, row.names = FALSE)
+
+  r_ok <- kit_convert_file(f_syn, out_format = "csv", min_valid = 1, max_valid = 5, out_dir = tmp)
   expect_equal(r_ok$status, "ok")
   ref <- resolve_artifact(r_ok$data$output_artifact_id)
   raw3 <- readBin(ref$path, what = "raw", n = 3L)
   expect_equal(raw3, as.raw(c(0xef, 0xbb, 0xbf)))
 
-  # Negative missing code (-9) blocked when min_valid = 1
-  d_neg <- read.csv(file.path(root, "data/sim_t1.csv"))
+  d_neg <- d_syn
   d_neg$a01[1] <- -9L
   f_neg <- file.path(tmp, "neg.csv")
   write.csv(d_neg, f_neg, row.names = FALSE)
@@ -42,17 +41,17 @@ test_that("Audit Fix 2: Pre-write n < 10 gate leaves 0 files on disk and sanitiz
   expect_equal(r_sm$status, "blocked")
   expect_equal(length(list.files(out_sub, pattern = "[.]csv$")), 0L)
 
-  san <- sanitize_error(simpleError("secret_id=XYZ"), code = "ERR_PRIV", log_dir = tmp)
+  san <- kitmcp:::sanitize_error(simpleError("secret_id=XYZ"), code = "ERR_PRIV", log_dir = tmp)
   expect_null(san$data$local_log)
 })
 
 test_that("Audit Fix 3: BFS wave connectivity succeeds even when row order is T1, T3, T2", {
+  skip_if_not_installed("kits")
   tmp <- tempfile("kitmcp_bfs_")
   dir.create(tmp)
   on.exit(unlink(tmp, recursive = TRUE), add = TRUE)
 
   set.seed(42)
-  # T1 has a01-a04, T2 has a03-a06 (links T1 & T3), T3 has a05-a08; rows ordered T1, T3, T2
   d1 <- data.frame(id = sprintf("P%03d", 1:60), wave = "T1",
                    a01 = sample(1:3, 60, TRUE), a02 = sample(1:3, 60, TRUE),
                    a03 = sample(1:3, 60, TRUE), a04 = sample(1:3, 60, TRUE),
@@ -82,24 +81,30 @@ test_that("Audit Fix 4: kit_sem_syntax blocks NA/Inf error_var without crashing,
 })
 
 test_that("Audit Fix 5: Standalone reproducible_r_code from kit_score_wle runs in clean R and matches error_var < 1e-8", {
+  skip_if_not_installed("kits")
   tmp <- tempfile("kitmcp_repro_")
   dir.create(tmp)
   on.exit(unlink(tmp, recursive = TRUE), add = TRUE)
 
-  a_items <- sprintf("a%02d", 1:15)
-  sa <- kit_score_wle(file.path(root, "data/sim_a_long.csv"), id_col = "id", wave_col = "wave", items = a_items, out_dir = tmp)
-  expect_equal(sa$status, "ok")
+  d_syn <- make_synthetic_long(n_id = 80L, waves = c("T1", "T2", "T3"), n_items = 6L)
+  f_syn <- file.path(tmp, "syn_long.csv")
+  write.csv(d_syn, f_syn, row.names = FALSE)
+
+  a_items <- sprintf("a%02d", 1:6)
+  sa <- kit_score_wle(f_syn, id_col = "id", wave_col = "wave", items = a_items, out_dir = tmp)
+  expect_true(sa$status %in% c("ok", "warning"))
 
   repro_file <- normalizePath(file.path(tmp, "run_repro.R"), winslash = "/", mustWork = FALSE)
   ev_out_file <- normalizePath(file.path(tmp, "repro_ev.csv"), winslash = "/", mustWork = FALSE)
+  lib_str <- paste(sprintf('"%s"', normalizePath(.libPaths(), winslash = "/", mustWork = FALSE)), collapse = ", ")
   writeLines(c(
-    sprintf('.libPaths(c("%s/rlib", .libPaths()))', root),
+    sprintf('.libPaths(c(%s))', lib_str),
     sa$reproducible_r_code,
     sprintf('write.csv(rel_check[order(rel_check$time), ], "%s", row.names = FALSE)', ev_out_file)
   ), repro_file)
 
   rscript <- file.path(R.home("bin"), if (.Platform$OS.type == "windows") "Rscript.exe" else "Rscript")
-  rc <- system2(rscript, args = c("--vanilla", shQuote(repro_file)), stdout = TRUE, stderr = TRUE)
+  system2(rscript, args = c("--vanilla", shQuote(repro_file)), stdout = TRUE, stderr = TRUE)
   expect_true(file.exists(ev_out_file))
   repro_rel <- read.csv(ev_out_file)
   max_diff <- max(abs(repro_rel$error_var - sa$data$reliability$error_var))

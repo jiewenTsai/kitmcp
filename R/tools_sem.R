@@ -119,7 +119,7 @@ kit_sem_syntax <- function(model = c("lgm", "lbm", "riclpm"),
       data = list(model = model, si = si, lavaan_syntax = syn),
       warnings = warns,
       source_tool = sprintf("kitmcp::kit_sem_syntax (model=%s, si=%s)", model, as.character(si)),
-      disclaimer = "使用匯總分數進 SEM 建議搭配 SI 校正；請依實際收斂與適配指標判讀，不代表因果推論。"
+      disclaimer = "\u4f7f\u7528\u532f\u7e3d\u5206\u6578\u9032 SEM \u5efa\u8b70\u642d\u914d SI \u6821\u6b63\uff1b\u8acb\u4f9d\u5be6\u969b\u6536\u6582\u8207\u9069\u914d\u6307\u6a19\u5224\u8b80\uff0c\u4e0d\u4ee3\u8868\u56e0\u679c\u63a8\u8ad6\u3002"
     ))
   }
 
@@ -178,6 +178,6 @@ kit_sem_syntax <- function(model = c("lgm", "lbm", "riclpm"),
     data = list(model = "riclpm", si = si, lavaan_syntax = syn),
     warnings = warns,
     source_tool = sprintf("kitmcp::kit_sem_syntax (model=riclpm, si=%s)", as.character(si)),
-    disclaimer = "使用匯總分數進 RI-CLPM 建議搭配 SI 校正；請依實際收斂與適配指標判讀，不代表因果推論。"
+    disclaimer = "\u4f7f\u7528\u532f\u7e3d\u5206\u6578\u9032 RI-CLPM \u5efa\u8b70\u642d\u914d SI \u6821\u6b63\uff1b\u8acb\u4f9d\u5be6\u969b\u6536\u6582\u8207\u9069\u914d\u6307\u6a19\u5224\u8b80\uff0c\u4e0d\u4ee3\u8868\u56e0\u679c\u63a8\u8ad6\u3002"
   )
 }
