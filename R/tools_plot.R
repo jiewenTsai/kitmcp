@@ -94,6 +94,7 @@ kit_plot <- function(kind = c("trajectory", "ability_dist", "item_fit"),
     }
 
     aid <- register_artifact(png_path, kind = paste0("plot_", kind), meta = list(kind = kind))
+    png_norm <- sub("^/+", "", normalizePath(png_path, winslash = "/", mustWork = FALSE))
     kit_result(
       status = "ok",
       data = list(
@@ -101,7 +102,10 @@ kit_plot <- function(kind = c("trajectory", "ability_dist", "item_fit"),
         plot_kind = kind,
         plot_path = png_path
       ),
-      source_tool = sprintf("kitmcp::kit_plot (kind=%s, ggplot2)", kind),
+      source_tool = sprintf(
+        "[%s](file:///%s) / [kitmcp::kit_plot](https://github.com/jiewenTsai/kitmcp/blob/main/R/tools_plot.R) (kind=%s, ggplot2)",
+        basename(png_path), png_norm, kind
+      ),
       disclaimer = "\u672c\u5716\u50c5\u542b n >= 10 \u53bb\u8b58\u5225\u5316\u5f59\u7e3d\u7d71\u8a08\uff0c\u4e0d\u542b\u53d7\u8a66\u8005\u500b\u8cc7\uff1b\u8acb\u4f9d\u539f\u8cc7\u6599\u5eab IRB \u8207 DUA \u898f\u7bc4\u4f7f\u7528\u3002"
     )
   }, error = function(e) {

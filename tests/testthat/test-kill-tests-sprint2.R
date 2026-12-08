@@ -176,4 +176,6 @@ test_that("Pure kits consistency (< 1e-8 vs kitsUI) and privacy-safe kit_plot PN
   expect_true(file.exists(p2$data$plot_path))
   expect_true(file.exists(p3$data$plot_path))
   expect_true(grepl("kitmcp::kit_plot", p1$provenance_footer, fixed = TRUE))
+  expect_true(grepl("https://github.com/jiewenTsai/kitmcp", p1$provenance_footer, fixed = TRUE))
+  expect_true(grepl("file:///", p1$provenance_footer, fixed = TRUE))
 })

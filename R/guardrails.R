@@ -1,5 +1,37 @@
 # Guardrails: status state machine, error sanitizer, minimum cell size gate, provenance footer
 
+format_clickable_source <- function(source_tool) {
+  if (is.null(source_tool) || !nzchar(source_tool)) {
+    return("[kitmcp](https://github.com/jiewenTsai/kitmcp)")
+  }
+  if (grepl("\\]\\(", source_tool)) {
+    return(source_tool)
+  }
+  base_url <- "https://github.com/jiewenTsai/kitmcp/blob/main/R/"
+  file_map <- c(
+    "kitmcp::kit_search_codebook" = "tools_codebook.R",
+    "kitmcp::kit_validate_item_selection" = "tools_codebook.R",
+    "kitmcp::kit_inspect_dir" = "tools_inspect.R",
+    "kitmcp::kit_convert_file" = "tools_data.R",
+    "kitmcp::kit_join_prepare" = "tools_data.R",
+    "kitmcp::kit_score_wle" = "tools_score.R",
+    "kitmcp::kit_sem_syntax" = "tools_sem.R",
+    "kitmcp::kit_plot" = "tools_plot.R",
+    "kitmcp::sanitize_error" = "guardrails.R",
+    "kitmcp::privacy_gate" = "guardrails.R"
+  )
+  for (nm in names(file_map)) {
+    if (startsWith(source_tool, nm)) {
+      rest <- substring(source_tool, nchar(nm) + 1L)
+      return(sprintf("[%s](%s%s)%s", nm, base_url, file_map[[nm]], rest))
+    }
+  }
+  if (identical(source_tool, "kitmcp")) {
+    return("[kitmcp](https://github.com/jiewenTsai/kitmcp)")
+  }
+  sprintf("[%s](https://github.com/jiewenTsai/kitmcp)", source_tool)
+}
+
 kit_result <- function(status = c("ok", "warning", "blocked"),
                        data = list(),
                        warnings = character(0),
@@ -15,10 +47,11 @@ kit_result <- function(status = c("ok", "warning", "blocked"),
     data$output_artifact_id <- NULL
   }
 
+  src_link <- format_clickable_source(source_tool)
   footer <- if (!is.null(disclaimer) && nzchar(disclaimer)) {
-    sprintf("[\u4f86\u6e90\uff1a%s \uff5c \u8b66\u8a9e\uff1a%s]", source_tool, disclaimer)
+    sprintf("[\u4f86\u6e90\uff1a%s \uff5c \u8b66\u8a9e\uff1a%s]", src_link, disclaimer)
   } else {
-    sprintf("[\u4f86\u6e90\uff1a%s]", source_tool)
+    sprintf("[\u4f86\u6e90\uff1a%s]", src_link)
   }
 
   list(
