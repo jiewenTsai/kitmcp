@@ -295,7 +295,17 @@ kit_mcp_detect_clients <- function(config_paths = NULL) {
     exists_cfg <- file.exists(cfg)
     detected <- exists_cfg || switch(
       cl,
-      antigravity = dir.exists(file.path(home, ".gemini", "antigravity")),
+      antigravity = dir.exists(file.path(home, ".gemini", "antigravity")) ||
+        nzchar(Sys.which("agy")) || nzchar(Sys.which("antigravity")) ||
+        (identical(sys, "Windows") && (
+          dir.exists(file.path(localapp, "Programs", "Antigravity")) ||
+          dir.exists(file.path(localapp, "Antigravity"))
+        )) ||
+        (identical(sys, "Darwin") && (
+          dir.exists("/Applications/Antigravity.app") ||
+          dir.exists(file.path(home, "Applications", "Antigravity.app")) ||
+          dir.exists(file.path(home, "Library", "Application Support", "Antigravity"))
+        )),
       claude_desktop = dir.exists(dirname(cfg)) ||
         (identical(sys, "Windows") && dir.exists(file.path(localapp, "AnthropicClaude"))) ||
         (identical(sys, "Darwin") && dir.exists("/Applications/Claude.app")),
