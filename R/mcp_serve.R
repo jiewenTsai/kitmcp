@@ -1,7 +1,7 @@
 # MCP stdio server (7 tools) + cross-platform Win/Mac/Ubuntu config & doctor
 
 kit_mcp_tool_specs <- function() {
-  footer_rule <- " Output structure: (1) concise summary metrics without raw IDs/rows, (2) warnings or blocked_reasons if any, (3) reproducible_r_code or lavaan_syntax if returned, (4) verbatim provenance_footer on the last line."
+  footer_rule <- " Output structure: (1) concise summary metrics as a Markdown table (not bullet lists) without raw IDs/rows, (2) warnings or blocked_reasons if any, (3) reproducible_r_code or lavaan_syntax if returned, (4) verbatim provenance_footer on the last line."
   list(
     list(
       name = "kit_search_codebook",
@@ -216,7 +216,7 @@ kit_mcp_serve_builtin <- function() {
           serverInfo = list(name = "kitmcp", version = as.character(utils::packageVersion("kitmcp"))),
           instructions = paste0(
             "After calling any kitmcp tool, always structure your reply in 4 parts: ",
-            "(1) summary metrics without raw participant IDs or rows, ",
+            "(1) present numerical metrics and multi-wave/multi-file/multi-item reports as a Markdown table (never raw participant IDs/rows; use summary_table_md if provided), ",
             "(2) warnings or blocked_reasons if any, ",
             "(3) reproducible_r_code or lavaan_syntax if returned, and ",
             "(4) ALWAYS copy the exact provenance_footer string verbatim onto the very last line of your reply. ",
@@ -273,7 +273,7 @@ kit_mcp_serve <- function(engine = c("auto", "mcptools", "builtin")) {
     (engine == "auto" && requireNamespace("mcptools", quietly = TRUE) && requireNamespace("ellmer", quietly = TRUE))
 
   if (use_posit) {
-    footer_rule <- " Output structure: (1) concise summary metrics without raw IDs/rows, (2) warnings or blocked_reasons if any, (3) reproducible_r_code or lavaan_syntax if returned, (4) verbatim provenance_footer on the last line."
+    footer_rule <- " Output structure: (1) concise summary metrics as a Markdown table (not bullet lists) without raw IDs/rows, (2) warnings or blocked_reasons if any, (3) reproducible_r_code or lavaan_syntax if returned, (4) verbatim provenance_footer on the last line."
     safe_wrap <- function(fn) {
       function(...) tryCatch(fn(...), error = function(e) sanitize_error(e))
     }

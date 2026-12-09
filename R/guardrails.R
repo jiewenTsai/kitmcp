@@ -46,6 +46,24 @@ is_path_allowed <- function(path, allow_artifact_dir = TRUE) {
   }, logical(1)))
 }
 
+format_md_table <- function(df, digits = 4L) {
+  if (is.null(df) || !is.data.frame(df) || nrow(df) == 0L) return("")
+  cols <- names(df)
+  fmt_col <- function(v) {
+    if (is.numeric(v)) {
+      ifelse(is.na(v), "NA", formatC(round(v, digits), format = "fg", flag = "#"))
+    } else {
+      ifelse(is.na(v), "", as.character(v))
+    }
+  }
+  mat <- vapply(cols, function(cn) fmt_col(df[[cn]]), character(nrow(df)))
+  if (!is.matrix(mat)) mat <- matrix(mat, nrow = nrow(df))
+  hdr <- paste0("| ", paste(cols, collapse = " | "), " |")
+  sep <- paste0("| ", paste(rep("---", length(cols)), collapse = " | "), " |")
+  rows <- apply(mat, 1L, function(r) paste0("| ", paste(r, collapse = " | "), " |"))
+  paste(c(hdr, sep, rows), collapse = "\n")
+}
+
 format_clickable_source <- function(source_tool) {
   if (is.null(source_tool) || !nzchar(source_tool)) {
     return("kitmcp")

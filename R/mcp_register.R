@@ -341,7 +341,7 @@ ktv_rule_block <- function() {
   c(
     "<!-- kitmcp-rule:start -->",
     "## kitmcp Output & Package Rule",
-    "- After calling any `kitmcp` tool, structure your reply in 4 parts: (1) concise summary metrics without raw participant IDs or rows, (2) any `warnings` or `blocked_reasons`, (3) `reproducible_r_code` or `lavaan_syntax` if returned, and (4) ALWAYS copy the exact `provenance_footer` verbatim onto the very last line of your reply (`[\u4f86\u6e90\uff1a...]` or `[\u4f86\u6e90\uff1a... \uff5c \u8b66\u8a9e\uff1a...]`).",
+    "- After calling any `kitmcp` tool, structure your reply in 4 parts: (1) present numerical reports and multi-wave/multi-file/multi-item summaries as a **Markdown table** (not bullet lists, and never raw participant IDs or rows; reuse `summary_table_md` if returned), (2) any `warnings` or `blocked_reasons`, (3) `reproducible_r_code` or `lavaan_syntax` if returned, and (4) ALWAYS copy the exact `provenance_footer` verbatim onto the very last line of your reply (`[\u4f86\u6e90\uff1a...]` or `[\u4f86\u6e90\uff1a... \uff5c \u8b66\u8a9e\uff1a...]`).",
     "- Soft package guardrail: Prefer `kitmcp` tools and `kitverse` dependencies (`kits`, `kitJoin`, `kitsUI`, `lavaan`, `haven`, `ggplot2`). Do NOT switch to external R packages (e.g., `TAM`, `mirt`, `eRm`) unless the user explicitly insists; if overridden, add a warning that results are not guaranteed to match `kitverse` expectations.",
     "<!-- kitmcp-rule:end -->"
   )

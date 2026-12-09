@@ -343,6 +343,7 @@ kit_score_wle <- function(artifact_id_or_path,
         waves = I(res$waves),
         ability_cols = I(res$ability_cols),
         reliability = rel_df,
+        summary_table_md = format_md_table(rel_df[, intersect(c("wave", "n", "n_items", "ability_rel", "error_var", "floor", "ceiling"), names(rel_df)), drop = FALSE]),
         psychometric_flags = flags
       ),
       warnings = warns,
