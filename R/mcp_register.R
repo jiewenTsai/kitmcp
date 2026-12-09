@@ -13,8 +13,176 @@ ktv_mcp_home <- function() {
   }
 }
 
-ktv_mcp_entry <- function(lib_paths = NULL, workspace = NULL) {
+ktv_current_rscript <- function() {
   rscript <- file.path(R.home("bin"), if (.Platform$OS.type == "windows") "Rscript.exe" else "Rscript")
+  normalizePath(rscript, winslash = "/", mustWork = FALSE)
+}
+
+kit_find_r_installs <- function(probe = TRUE) {
+  cands <- ktv_current_rscript()
+  sys <- Sys.info()[["sysname"]]
+
+  if (identical(sys, "Windows")) {
+    roots <- unique(c(
+      file.path(Sys.getenv("ProgramFiles", unset = "C:/Program Files"), "R"),
+      file.path(Sys.getenv("LOCALAPPDATA", unset = ""), "Programs", "R")
+    ))
+    roots <- roots[nzchar(roots) & dir.exists(roots)]
+    for (rt in roots) {
+      subs <- list.dirs(rt, full.names = TRUE, recursive = FALSE)
+      subs <- subs[grepl("^R-[0-9]+\\.[0-9]+", basename(subs))]
+      for (d in subs) {
+        for (sub_bin in c(file.path(d, "bin", "x64", "Rscript.exe"), file.path(d, "bin", "Rscript.exe"))) {
+          if (file.exists(sub_bin)) {
+            cands <- c(cands, sub_bin)
+            break
+          }
+        }
+      }
+    }
+  } else if (identical(sys, "Darwin")) {
+    fw <- "/Library/Frameworks/R.framework/Versions"
+    if (dir.exists(fw)) {
+      vers <- list.dirs(fw, full.names = TRUE, recursive = FALSE)
+      vers <- vers[basename(vers) != "Current"]
+      for (v in vers) {
+        p <- file.path(v, "Resources", "bin", "Rscript")
+        if (file.exists(p)) cands <- c(cands, p)
+      }
+    }
+    for (p in c("/opt/homebrew/bin/Rscript", "/usr/local/bin/Rscript")) {
+      if (file.exists(p)) cands <- c(cands, p)
+    }
+  } else {
+    for (p in c("/usr/bin/Rscript", "/usr/local/bin/Rscript")) {
+      if (file.exists(p)) cands <- c(cands, p)
+    }
+    if (dir.exists("/opt/R")) {
+      for (d in list.dirs("/opt/R", full.names = TRUE, recursive = FALSE)) {
+        p <- file.path(d, "bin", "Rscript")
+        if (file.exists(p)) cands <- c(cands, p)
+      }
+    }
+  }
+
+  cands <- unique(normalizePath(cands[file.exists(cands)], winslash = "/", mustWork = FALSE))
+  # Deduplicate Windows bin/Rscript.exe vs bin/x64/Rscript.exe pointing to same R home
+  if (identical(sys, "Windows")) {
+    key <- tolower(sub("/bin/x64/Rscript\\.exe$", "", sub("/bin/Rscript\\.exe$", "", cands)))
+    keep <- !duplicated(key)
+    cands <- cands[keep]
+  } else {
+    cands <- cands[!duplicated(cands)]
+  }
+
+  if (length(cands) == 0L) {
+    return(data.frame(
+      rscript_path = character(0),
+      r_version = character(0),
+      kitmcp_version = character(0),
+      is_current = logical(0),
+      stringsAsFactors = FALSE
+    ))
+  }
+
+  cur <- ktv_current_rscript()
+  cur_key <- if (identical(sys, "Windows")) tolower(sub("/bin/(x64/)?Rscript\\.exe$", "", cur)) else cur
+
+  rows <- lapply(cands, function(p) {
+    p_key <- if (identical(sys, "Windows")) tolower(sub("/bin/(x64/)?Rscript\\.exe$", "", p)) else p
+    is_cur <- identical(p_key, cur_key)
+    if (is_cur) {
+      kv <- tryCatch(as.character(utils::packageVersion("kitmcp")), error = function(e) NA_character_)
+      return(data.frame(
+        rscript_path = p,
+        r_version = as.character(getRversion()),
+        kitmcp_version = kv,
+        is_current = TRUE,
+        stringsAsFactors = FALSE
+      ))
+    }
+    if (!isTRUE(probe)) {
+      return(data.frame(
+        rscript_path = p,
+        r_version = NA_character_,
+        kitmcp_version = NA_character_,
+        is_current = FALSE,
+        stringsAsFactors = FALSE
+      ))
+    }
+    res <- tryCatch(
+      suppressWarnings(system2(
+        p,
+        args = c(
+          "--vanilla", "--slave", "-e",
+          shQuote("cat(as.character(getRversion()), if (requireNamespace('kitmcp', quietly=TRUE)) as.character(utils::packageVersion('kitmcp')) else '', sep='|')")
+        ),
+        stdout = TRUE,
+        stderr = FALSE
+      )),
+      error = function(e) character(0)
+    )
+    parts <- if (length(res) > 0L) strsplit(paste(res, collapse = ""), "|", fixed = TRUE)[[1L]] else character(0)
+    rv <- if (length(parts) >= 1L && nzchar(trimws(parts[1L]))) trimws(parts[1L]) else NA_character_
+    kv <- if (length(parts) >= 2L && nzchar(trimws(parts[2L]))) trimws(parts[2L]) else NA_character_
+    data.frame(
+      rscript_path = p,
+      r_version = rv,
+      kitmcp_version = kv,
+      is_current = FALSE,
+      stringsAsFactors = FALSE
+    )
+  })
+  out <- do.call(rbind, rows)
+  rownames(out) <- NULL
+  out
+}
+
+ktv_ver_num <- function(v) {
+  if (is.na(v) || !nzchar(v)) return(numeric_version("0.0.0"))
+  tryCatch(numeric_version(v), error = function(e) numeric_version("0.0.0"))
+}
+
+ktv_select_r_install <- function(r_df,
+                                 prefer = c("newest_kitmcp", "current", "newest_r"),
+                                 current_rscript = ktv_current_rscript()) {
+  prefer <- match.arg(prefer)
+  if (is.null(r_df) || nrow(r_df) == 0L || identical(prefer, "current")) {
+    return(list(rscript_path = current_rscript, warning = NULL))
+  }
+
+  has_kit <- !is.na(r_df$kitmcp_version) & nzchar(r_df$kitmcp_version)
+  cand <- if (any(has_kit) && identical(prefer, "newest_kitmcp")) r_df[has_kit, , drop = FALSE] else r_df
+  if (nrow(cand) == 0L) cand <- r_df
+
+  ord <- if (identical(prefer, "newest_kitmcp")) {
+    order(
+      vapply(cand$kitmcp_version, function(x) as.integer(ktv_ver_num(x) >= numeric_version("0.0.1")) * 1e9 +
+               sum(as.numeric(unlist(ktv_ver_num(x))) * c(1e6, 1e3, 1, 1e-3)[seq_along(unlist(ktv_ver_num(x)))]), numeric(1)),
+      vapply(cand$r_version, function(x) sum(as.numeric(unlist(ktv_ver_num(x))) * c(1e6, 1e3, 1, 1e-3)[seq_along(unlist(ktv_ver_num(x)))]), numeric(1)),
+      decreasing = TRUE
+    )
+  } else {
+    order(
+      vapply(cand$r_version, function(x) sum(as.numeric(unlist(ktv_ver_num(x))) * c(1e6, 1e3, 1, 1e-3)[seq_along(unlist(ktv_ver_num(x)))]), numeric(1)),
+      decreasing = TRUE
+    )
+  }
+  best <- cand[ord[1L], , drop = FALSE]
+
+  warn_msg <- NULL
+  kit_rows <- r_df[has_kit, , drop = FALSE]
+  if (nrow(kit_rows) >= 2L && length(unique(kit_rows$kitmcp_version)) > 1L) {
+    summary_str <- paste(sprintf("R %s (kitmcp %s)", kit_rows$r_version, kit_rows$kitmcp_version), collapse = ", ")
+    warn_msg <- sprintf(
+      "Multiple R versions have mismatched kitmcp versions: %s. Registered %s (R %s, kitmcp %s).",
+      summary_str, best$rscript_path, best$r_version, best$kitmcp_version
+    )
+  }
+  list(rscript_path = best$rscript_path, warning = warn_msg)
+}
+
+ktv_mcp_entry <- function(lib_paths = NULL, workspace = NULL, rscript = ktv_current_rscript()) {
   rscript <- normalizePath(rscript, winslash = "/", mustWork = FALSE)
 
   lib_expr <- if (!is.null(lib_paths) && length(lib_paths) > 0L) {
@@ -84,14 +252,28 @@ ktv_toml_strip_kitmcp <- function(lines) {
   out
 }
 
-ktv_is_registered_file <- function(client, path) {
-  if (!file.exists(path)) return(FALSE)
+ktv_registered_command <- function(client, path) {
+  if (!file.exists(path)) return(NA_character_)
   if (identical(client, "codex")) {
     lines <- tryCatch(readLines(path, warn = FALSE, encoding = "UTF-8"), error = function(e) character(0))
-    return(any(trimws(lines) == "[mcp_servers.kitmcp]"))
+    idx <- which(trimws(lines) == "[mcp_servers.kitmcp]")
+    if (length(idx) == 0L) return(NA_character_)
+    sub_lines <- lines[seq(idx[1L] + 1L, length(lines))]
+    next_hdr <- which(grepl("^\\[", trimws(sub_lines)))
+    if (length(next_hdr) > 0L) sub_lines <- sub_lines[seq_len(next_hdr[1L] - 1L)]
+    cmd_ln <- grep("^command\\s*=", trimws(sub_lines), value = TRUE)
+    if (length(cmd_ln) == 0L) return(NA_character_)
+    return(sub('^command\\s*=\\s*"(.*)"$', "\\1", trimws(cmd_ln[1L])))
   }
   obj <- tryCatch(jsonlite::read_json(path, simplifyVector = FALSE), error = function(e) NULL)
-  is.list(obj) && is.list(obj$mcpServers) && !is.null(obj$mcpServers$kitmcp)
+  if (is.list(obj) && is.list(obj$mcpServers) && is.list(obj$mcpServers$kitmcp) && !is.null(obj$mcpServers$kitmcp$command)) {
+    return(as.character(obj$mcpServers$kitmcp$command))
+  }
+  NA_character_
+}
+
+ktv_is_registered_file <- function(client, path) {
+  !is.na(ktv_registered_command(client, path))
 }
 
 kit_mcp_detect_clients <- function(config_paths = NULL) {
@@ -124,12 +306,14 @@ kit_mcp_detect_clients <- function(config_paths = NULL) {
         (identical(sys, "Darwin") && dir.exists("/Applications/Cursor.app")),
       FALSE
     )
+    reg_cmd <- ktv_registered_command(cl, cfg)
     data.frame(
       client = cl,
       detected = isTRUE(detected),
       config_path = cfg,
       config_exists = isTRUE(exists_cfg),
-      registered = ktv_is_registered_file(cl, cfg),
+      registered = !is.na(reg_cmd),
+      registered_command = if (is.na(reg_cmd)) NA_character_ else reg_cmd,
       stringsAsFactors = FALSE
     )
   })
@@ -204,8 +388,11 @@ kit_mcp_register <- function(clients = "auto",
                              backup = TRUE,
                              dry_run = FALSE,
                              install_rules = TRUE,
+                             prefer = c("newest_kitmcp", "current", "newest_r"),
+                             probe_r = is.null(config_paths),
                              config_paths = NULL,
                              rule_paths = NULL) {
+  prefer <- match.arg(prefer)
   det <- kit_mcp_detect_clients(config_paths = config_paths)
   target_clients <- if (identical(clients, "auto")) {
     det$client[det$detected]
@@ -222,6 +409,9 @@ kit_mcp_register <- function(clients = "auto",
       status = "none_detected",
       registered = character(0),
       skipped = character(0),
+      warnings = character(0),
+      rscript_selected = ktv_current_rscript(),
+      rules_updated = character(0),
       details = data.frame(
         client = character(0),
         config_path = character(0),
@@ -231,7 +421,19 @@ kit_mcp_register <- function(clients = "auto",
     ))
   }
 
-  entry <- ktv_mcp_entry(lib_paths = lib_paths, workspace = workspace)
+  r_warns <- character(0)
+  selected_r <- ktv_current_rscript()
+  if (is.null(lib_paths) && isTRUE(probe_r) && !identical(prefer, "current")) {
+    r_df <- kit_find_r_installs(probe = TRUE)
+    sel <- ktv_select_r_install(r_df, prefer = prefer, current_rscript = selected_r)
+    selected_r <- sel$rscript_path
+    if (!is.null(sel$warning)) {
+      r_warns <- c(r_warns, sel$warning)
+      warning(sel$warning, call. = FALSE)
+    }
+  }
+
+  entry <- ktv_mcp_entry(lib_paths = lib_paths, workspace = workspace, rscript = selected_r)
   reg_ok <- character(0)
   skipped <- character(0)
   detail_rows <- lapply(target_clients, function(cl) {
@@ -315,6 +517,8 @@ kit_mcp_register <- function(clients = "auto",
     status = if (length(skipped) > 0L && length(reg_ok) == 0L) "failed" else if (isTRUE(dry_run)) "dry_run" else "ok",
     registered = reg_ok,
     skipped = skipped,
+    warnings = r_warns,
+    rscript_selected = selected_r,
     rules_updated = rules_updated,
     details = do.call(rbind, detail_rows)
   )

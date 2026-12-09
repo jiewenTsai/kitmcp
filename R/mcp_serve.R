@@ -424,7 +424,7 @@ kit_mcp_config <- function(client = c("antigravity", "claude_desktop", "claude_c
   jsonlite::toJSON(list(mcpServers = list(kitmcp = entry)), pretty = TRUE, auto_unbox = TRUE)
 }
 
-kit_mcp_doctor <- function() {
+kit_mcp_doctor <- function(probe_r = TRUE) {
   pkgs <- c("kitmcp", "remotes", "jsonlite", "callr", "mcptools", "ellmer", "haven", "lavaan", "kits", "ggplot2")
   installed <- sapply(pkgs, requireNamespace, quietly = TRUE)
   rscript <- file.path(R.home("bin"), if (.Platform$OS.type == "windows") "Rscript.exe" else "Rscript")
@@ -439,6 +439,16 @@ kit_mcp_doctor <- function() {
       path_warns <- c(path_warns, paste("Non-ASCII path detected:", p))
     }
   }
+  r_inst <- kit_find_r_installs(probe = probe_r)
+  det <- kit_mcp_detect_clients()
+  r_warns <- character(0)
+  has_kit <- !is.na(r_inst$kitmcp_version) & nzchar(r_inst$kitmcp_version)
+  if (sum(has_kit) >= 2L && length(unique(r_inst$kitmcp_version[has_kit])) > 1L) {
+    r_warns <- c(r_warns, sprintf(
+      "Multiple R installations have different kitmcp versions: %s",
+      paste(sprintf("R %s (kitmcp %s)", r_inst$r_version[has_kit], r_inst$kitmcp_version[has_kit]), collapse = ", ")
+    ))
+  }
   list(
     r_version = as.character(getRversion()),
     r_version_ok = getRversion() >= "4.1.0",
@@ -447,8 +457,10 @@ kit_mcp_doctor <- function() {
     rscript_exists = file.exists(rscript),
     lib_paths = libs,
     path_warnings = I(unique(path_warns)),
+    r_installs = r_inst,
+    r_version_warnings = I(unique(r_warns)),
     packages = as.list(installed),
-    clients = kit_mcp_detect_clients(),
+    clients = det,
     recommended_engine = if (installed["mcptools"] && installed["ellmer"]) "mcptools" else "builtin"
   )
 }

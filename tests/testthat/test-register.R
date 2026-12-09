@@ -126,3 +126,22 @@ test_that("kit_mcp_register safely installs and removes marker-delimited rules i
   expect_equal(sum(trimws(rlines_after) == "<!-- kitmcp-rule:start -->"), 0L)
   expect_true(any(grepl("# My Existing Rules", rlines_after, fixed = TRUE)))
 })
+
+test_that("ktv_select_r_install prevents silent downgrade when multiple R versions exist", {
+  r_df <- data.frame(
+    rscript_path = c("C:/Program Files/R/R-4.5.3/bin/Rscript.exe", "C:/Program Files/R/R-4.6.2/bin/x64/Rscript.exe"),
+    r_version = c("4.5.3", "4.6.2"),
+    kitmcp_version = c("0.1.2", "0.1.1"),
+    is_current = c(TRUE, FALSE),
+    stringsAsFactors = FALSE
+  )
+  sel1 <- kitmcp:::ktv_select_r_install(r_df, prefer = "newest_kitmcp")
+  expect_equal(sel1$rscript_path, "C:/Program Files/R/R-4.5.3/bin/Rscript.exe")
+  expect_true(!is.null(sel1$warning))
+
+  # When both R versions have the same kitmcp version, tie-break to newest R
+  r_df$kitmcp_version <- c("0.1.2", "0.1.2")
+  sel2 <- kitmcp:::ktv_select_r_install(r_df, prefer = "newest_kitmcp")
+  expect_equal(sel2$rscript_path, "C:/Program Files/R/R-4.6.2/bin/x64/Rscript.exe")
+  expect_null(sel2$warning)
+})
