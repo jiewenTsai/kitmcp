@@ -181,7 +181,7 @@ kit_score_wle <- function(artifact_id_or_path,
         }
         utils::write.csv(wide_df, dst_wide, row.names = FALSE, fileEncoding = "UTF-8")
 
-        # Per-wave reliability & error_var via kits::summary(item_obj, data = Xw, type = "reliability")
+        # Per-wave reliability & SI error_var via public kits::kits_marginal_rel()
         rel_rows <- lapply(seq_len(nw), function(t_idx) {
           w_nm <- waves[t_idx]
           idx <- which(clean$wave == w_nm)
@@ -189,32 +189,10 @@ kit_score_wle <- function(artifact_id_or_path,
           Xw <- Xw[, colSums(!is.na(Xw)) > 0L, drop = FALSE]
           s <- subj_df[idx, , drop = FALSE]
 
-          m <- tryCatch(suppressMessages(summary(item_obj, data = Xw, type = "reliability")$reliability),
+          m <- tryCatch(suppressMessages(kits::kits_marginal_rel(Xw, item_obj)),
                         error = function(e) NULL)
-          vw <- if (nrow(s) >= 2L) stats::var(s$theta, na.rm = TRUE) else NA_real_
+          vw <- if (!is.null(m) && !is.null(m$var_wle)) as.numeric(m$var_wle) else if (nrow(s) >= 2L) stats::var(s$theta, na.rm = TRUE) else NA_real_
           sep <- if (length(s$theta) >= 3L && isTRUE(vw > 0)) 1 - mean(s$se^2, na.rm = TRUE) / vw else NA_real_
-          raw_sum_w <- if (ncol(Xw) > 0L) rowSums(Xw, na.rm = FALSE) else rep(NA_real_, nrow(Xw))
-          v_sum <- if (sum(!is.na(raw_sum_w)) >= 2L) stats::var(raw_sum_w, na.rm = TRUE) else NA_real_
-          om <- if (is.null(m) || is.null(m$omega)) NA_real_ else as.numeric(m$omega)
-          if (!is.finite(om) && ncol(Xw) >= 3L) {
-            X_cc <- Xw[stats::complete.cases(Xw), , drop = FALSE]
-            if (nrow(X_cc) >= 10L) {
-              om <- tryCatch({
-                S <- stats::cov(X_cc)
-                sds <- sqrt(diag(S))
-                if (all(is.finite(sds) & sds > 0)) {
-                  fa <- stats::factanal(covmat = stats::cov2cor(S), factors = 1L)
-                  lam <- as.numeric(fa$loadings[, 1L]) * sds
-                  psi <- as.numeric(fa$uniquenesses) * diag(S)
-                  num <- sum(lam)^2
-                  num / (num + sum(psi))
-                } else {
-                  NA_real_
-                }
-              }, error = function(e) NA_real_)
-            }
-          }
-          ev_om <- if (is.finite(om) && is.finite(v_sum)) (1 - om) * v_sum else NA_real_
 
           data.frame(
             time = t_idx,
@@ -224,9 +202,9 @@ kit_score_wle <- function(artifact_id_or_path,
             floor = mean(s$raw == 0, na.rm = TRUE),
             ceiling = mean(s$raw == s$raw_max, na.rm = TRUE),
             alpha = if (is.null(m) || is.null(m$alpha)) NA_real_ else as.numeric(m$alpha),
-            omega = om,
-            var_sum = v_sum,
-            error_var_omega = ev_om,
+            omega = if (is.null(m) || is.null(m$omega)) NA_real_ else as.numeric(m$omega),
+            var_sum = if (is.null(m) || is.null(m$var_sum)) NA_real_ else as.numeric(m$var_sum),
+            error_var_omega = if (is.null(m) || is.null(m$error_var_omega)) NA_real_ else as.numeric(m$error_var_omega),
             separation = sep,
             ability_rel = if (is.null(m) || is.null(m$bechger)) NA_real_ else as.numeric(m$bechger),
             var_wle = vw,
@@ -393,8 +371,8 @@ kit_score_wle <- function(artifact_id_or_path,
       "rel_check <- do.call(rbind, lapply(seq_along(waves_u), function(i) {",
       sprintf("  idx <- which(as.character(df_in[[%s]]) == waves_u[i])", deparse(wave_col)),
       "  Xw <- X[idx, , drop = FALSE]; Xw <- Xw[, colSums(!is.na(Xw)) > 0, drop = FALSE]",
-      '  r <- summary(item_obj, data = Xw, type = "reliability")$reliability',
-      "  data.frame(time = i, wave = waves_u[i], ability_rel = r$bechger, error_var = r$error_var)",
+      "  r <- kits_marginal_rel(Xw, item_obj)",
+      "  data.frame(time = i, wave = waves_u[i], ability_rel = r$bechger, error_var = r$error_var, omega = r$omega, error_var_omega = r$error_var_omega)",
       "}))"
     )
     append_repro_log(repro, out_dir = dest_dir)
