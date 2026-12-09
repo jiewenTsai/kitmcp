@@ -64,7 +64,8 @@ format_clickable_source <- function(source_tool) {
     "kitmcp::kit_sem_syntax" = "tools_sem.R",
     "kitmcp::kit_plot" = "tools_plot.R",
     "kitmcp::sanitize_error" = "guardrails.R",
-    "kitmcp::privacy_gate" = "guardrails.R"
+    "kitmcp::privacy_gate" = "guardrails.R",
+    "kitmcp::kit_check_packages" = "guardrails.R"
   )
   for (nm in names(file_map)) {
     if (startsWith(source_tool, nm)) {
@@ -127,6 +128,77 @@ sanitize_error <- function(err, code = "ERR_INTERNAL", log_dir = tempdir()) {
     data = list(error_code = code),
     blocked_reasons = sprintf("Internal error (%s). Details written to local audit log only.", code),
     source_tool = paste0("kitmcp::sanitize_error (", code, ")")
+  )
+}
+
+kit_allowed_packages <- function() {
+  c(
+    # Base R
+    "base", "stats", "utils", "tools", "graphics", "grDevices", "methods", "datasets",
+    # kitverse core
+    "kitverse", "kits", "kitJoin", "kitsUI", "kitDesign", "kitmcp",
+    # kitverse / kitmcp direct & suggested ecosystem
+    "lavaan", "haven", "ggplot2", "jsonlite", "callr",
+    "dplyr", "tidyr", "tibble", "readr", "readxl", "purrr", "labelled",
+    "psych", "patchwork", "plotly", "bslib", "shiny", "RTMB", "psychotools",
+    "rlang", "vctrs", "cli", "ragg", "systemfonts", "zip", "ellmer", "mcptools"
+  )
+}
+
+kit_check_packages <- function(packages, allow_external = FALSE) {
+  pkgs <- unique(trimws(as.character(packages)))
+  pkgs <- pkgs[nzchar(pkgs)]
+  allowed <- kit_allowed_packages()
+  external <- setdiff(pkgs, allowed)
+
+  if (length(external) == 0L) {
+    return(kit_result(
+      status = "ok",
+      data = list(packages = I(pkgs), external_packages = I(character(0))),
+      source_tool = "kitmcp::kit_check_packages (\u5957\u4ef6\uff1abase)"
+    ))
+  }
+
+  irt_alt <- intersect(external, c("TAM", "mirt", "eRm", "ltm", "sirt"))
+  hint <- if (length(irt_alt) > 0L) {
+    sprintf(" Use kitverse's built-in 'kits' (or kitmcp::kit_score_wle) for IRT/PCM/WLE instead of %s.", paste(irt_alt, collapse = ", "))
+  } else {
+    ""
+  }
+
+  if (!isTRUE(allow_external)) {
+    return(kit_result(
+      status = "blocked",
+      data = list(
+        packages = I(pkgs),
+        external_packages = I(external),
+        allow_external_required = TRUE
+      ),
+      blocked_reasons = sprintf(
+        "Soft package guardrail: non-kitverse/kitmcp package(s) requested (%s).%s Prefer kitverse/kitmcp dependencies first; only proceed with allow_external = TRUE if the user explicitly insists.",
+        paste(external, collapse = ", "),
+        hint
+      ),
+      source_tool = "kitmcp::kit_check_packages (\u5957\u4ef6\uff1abase)"
+    ))
+  }
+
+  kit_result(
+    status = "warning",
+    data = list(
+      packages = I(pkgs),
+      external_packages = I(external),
+      override_approved = TRUE
+    ),
+    warnings = sprintf(
+      "External non-kitverse package(s) allowed by explicit override: %s. Results are not guaranteed to match kitverse/kits expectations.",
+      paste(external, collapse = ", ")
+    ),
+    source_tool = "kitmcp::kit_check_packages (\u5957\u4ef6\uff1abase)",
+    disclaimer = sprintf(
+      "\u5df2\u653e\u884c\u975e kitverse/kitmcp \u9810\u8a2d\u5957\u4ef6\uff08%s\uff09\uff0c\u7121\u6cd5\u4fdd\u8b49\u6578\u503c\u8207\u91cf\u5c3a\u8207\u5de5\u4f5c\u574a\u9810\u671f\u4e00\u81f4\u3002",
+      paste(external, collapse = ", ")
+    )
   )
 }
 

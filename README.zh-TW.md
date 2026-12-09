@@ -1,5 +1,7 @@
 # kitmcp
 
+> **實驗性（Experimental）**：`kitmcp` 目前為實驗性開發階段（`0.1.x`），核心計分使用 `kits`，介面與護欄規則仍可能隨工作坊迭代調整。
+
 [English](README.md) | 繁體中文
 
 `kitmcp` 是為 **KIT（台灣幼兒發展調查資料庫）工作坊**設計的本機隱私保護 MCP（Model Context Protocol）伺服器，整合於 `kitverse` 生態系中，讓 AI 助手（Claude Desktop、Antigravity、Claude Code、Gemini CLI、Codex、Cursor）**在不讀取個案原始資料列、不把受限資料上傳雲端**的前提下，協助完成題庫查詢、資料夾檢視、轉檔、多波次併檔、PCM/WLE 計分、`lavaan` 語法生成與彙總繪圖。

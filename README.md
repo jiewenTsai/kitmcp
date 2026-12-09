@@ -1,5 +1,7 @@
 # kitmcp
 
+> **Experimental**: `kitmcp` is currently in active experimental development (`0.1.x`). Core calibration/scoring uses `kits`, and guardrails/interfaces may evolve across workshop iterations.
+
 English | [繁體中文](README.zh-TW.md)
 
 `kitmcp` is the local, privacy-preserving **Model Context Protocol (MCP)** server for the **KIT (Kids in Taiwan)** research ecosystem (`kitverse`). It exposes `kits` and longitudinal data/SEM workflows as 7 guardrailed local tools so AI assistants (Claude Desktop, Antigravity, Claude Code, Gemini CLI, Codex, Cursor) can assist with codebook lookup, directory inspection, file conversion, multi-wave joins, PCM/WLE scoring, `lavaan` syntax generation, and aggregate plotting **without reading participant rows or uploading restricted data to the cloud**.
@@ -126,7 +128,8 @@ Default `claude_desktop` config locations:
 
 1. **No Raw Data Bundled (Application Required)**: Access to KIT data requires official application and approval. **`kitmcp` does not bundle any participant or real KIT data files** (only codebook metadata and guardrails). Point tools to your locally approved `.sav` / `.csv` files.
 2. **Workspace Path Sandbox & Local Execution**: `kitmcp` restricts file reads/writes to the active conversation workspace (`getwd()` or `KITMCP_ROOT`) and the temporary artifact directory, blocking `../` traversal or arbitrary disk access. Participant rows and IDs are never returned to the LLM.
-3. **Structured Output & Clickable Provenance**: Every tool enforces a 4-part output contract (`summary_metrics`, `warnings_or_blocked`, `reproducible_r_code`, and a verbatim clickable `provenance_footer` listing the R source link and packages used).
+3. **Soft Package Guardrail (`kitverse`-First)**: `kitmcp` instructs AI clients (and exposes `kit_check_packages()`) to stay within `kitverse` / `kitmcp` approved packages (`kits`, `kitJoin`, `kitsUI`, `lavaan`, `haven`, `ggplot2`, etc.) rather than pulling arbitrary local packages such as `TAM` or `mirt`. External packages are soft-blocked first and only permitted with an explicit user override and a disclaimer that results are not guaranteed to match `kitverse` expectations.
+4. **Structured Output & Clickable Provenance**: Every tool enforces a 4-part output contract (`summary_metrics`, `warnings_or_blocked`, `reproducible_r_code`, and a verbatim clickable `provenance_footer` listing the R source link and packages used).
 
 ### Recommended AI Client Rule (`CLAUDE.md` / `GEMINI.md` / Project Instructions)
 
