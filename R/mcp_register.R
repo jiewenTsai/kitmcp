@@ -153,12 +153,59 @@ ktv_atomic_write <- function(lines, path, backup = TRUE) {
   isTRUE(ok)
 }
 
+ktv_rule_block <- function() {
+  c(
+    "<!-- kitmcp-rule:start -->",
+    "## kitmcp Output Rule",
+    "After calling any `kitmcp` tool, structure your reply in 4 parts: (1) concise summary metrics without raw participant IDs or rows, (2) any `warnings` or `blocked_reasons`, (3) `reproducible_r_code` or `lavaan_syntax` if returned, and (4) ALWAYS copy the exact `provenance_footer` verbatim onto the very last line of your reply (`[\u4f86\u6e90\uff1a...]` or `[\u4f86\u6e90\uff1a... \uff5c \u8b66\u8a9e\uff1a...]`).",
+    "<!-- kitmcp-rule:end -->"
+  )
+}
+
+ktv_rule_strip <- function(lines) {
+  if (length(lines) == 0L) return(character(0))
+  out <- character(0)
+  skip <- FALSE
+  for (ln in lines) {
+    tr <- trimws(ln)
+    if (identical(tr, "<!-- kitmcp-rule:start -->")) {
+      skip <- TRUE
+      next
+    }
+    if (identical(tr, "<!-- kitmcp-rule:end -->")) {
+      skip <- FALSE
+      next
+    }
+    if (!skip) out <- c(out, ln)
+  }
+  while (length(out) > 0L && !nzchar(trimws(out[length(out)]))) {
+    out <- out[-length(out)]
+  }
+  out
+}
+
+ktv_client_rule_path <- function(client, rule_paths = NULL) {
+  if (!is.null(rule_paths) && !is.null(rule_paths[[client]])) {
+    return(normalizePath(rule_paths[[client]], winslash = "/", mustWork = FALSE))
+  }
+  home <- ktv_mcp_home()
+  if (client %in% c("antigravity", "gemini_cli")) {
+    return(file.path(home, ".gemini", "GEMINI.md"))
+  }
+  if (identical(client, "claude_code")) {
+    return(file.path(home, ".claude", "CLAUDE.md"))
+  }
+  NULL
+}
+
 kit_mcp_register <- function(clients = "auto",
                              lib_paths = NULL,
                              workspace = NULL,
                              backup = TRUE,
                              dry_run = FALSE,
-                             config_paths = NULL) {
+                             install_rules = TRUE,
+                             config_paths = NULL,
+                             rule_paths = NULL) {
   det <- kit_mcp_detect_clients(config_paths = config_paths)
   target_clients <- if (identical(clients, "auto")) {
     det$client[det$detected]
@@ -244,15 +291,40 @@ kit_mcp_register <- function(clients = "auto",
     data.frame(client = cl, config_path = cfg, action = action, stringsAsFactors = FALSE)
   })
 
+  rules_updated <- character(0)
+  if (isTRUE(install_rules) && !isTRUE(dry_run) && length(reg_ok) > 0L) {
+    rpaths <- unique(unlist(lapply(reg_ok, ktv_client_rule_path, rule_paths = rule_paths)))
+    rpaths <- rpaths[!is.na(rpaths) & nzchar(rpaths)]
+    for (rp in rpaths) {
+      old_r <- if (file.exists(rp)) {
+        tryCatch(readLines(rp, warn = FALSE, encoding = "UTF-8"), error = function(e) NULL)
+      } else {
+        character(0)
+      }
+      if (!is.null(old_r)) {
+        clean_r <- ktv_rule_strip(old_r)
+        new_r <- if (length(clean_r) > 0L) c(clean_r, "", ktv_rule_block()) else ktv_rule_block()
+        if (ktv_atomic_write(new_r, rp, backup = backup)) {
+          rules_updated <- c(rules_updated, rp)
+        }
+      }
+    }
+  }
+
   list(
     status = if (length(skipped) > 0L && length(reg_ok) == 0L) "failed" else if (isTRUE(dry_run)) "dry_run" else "ok",
     registered = reg_ok,
     skipped = skipped,
+    rules_updated = rules_updated,
     details = do.call(rbind, detail_rows)
   )
 }
 
-kit_mcp_unregister <- function(clients = "all", backup = TRUE, config_paths = NULL) {
+kit_mcp_unregister <- function(clients = "all",
+                               backup = TRUE,
+                               remove_rules = TRUE,
+                               config_paths = NULL,
+                               rule_paths = NULL) {
   det <- kit_mcp_detect_clients(config_paths = config_paths)
   target_clients <- if (identical(clients, "all")) {
     det$client[det$registered]
@@ -284,5 +356,21 @@ kit_mcp_unregister <- function(clients = "all", backup = TRUE, config_paths = NU
     }
   }
 
-  list(status = "ok", unregistered = removed)
+  rules_cleaned <- character(0)
+  if (isTRUE(remove_rules) && length(removed) > 0L) {
+    rpaths <- unique(unlist(lapply(removed, ktv_client_rule_path, rule_paths = rule_paths)))
+    rpaths <- rpaths[!is.na(rpaths) & nzchar(rpaths)]
+    for (rp in rpaths) {
+      if (!file.exists(rp)) next
+      old_r <- tryCatch(readLines(rp, warn = FALSE, encoding = "UTF-8"), error = function(e) NULL)
+      if (!is.null(old_r) && any(trimws(old_r) == "<!-- kitmcp-rule:start -->")) {
+        clean_r <- ktv_rule_strip(old_r)
+        if (ktv_atomic_write(clean_r, rp, backup = backup)) {
+          rules_cleaned <- c(rules_cleaned, rp)
+        }
+      }
+    }
+  }
+
+  list(status = "ok", unregistered = removed, rules_cleaned = rules_cleaned)
 }

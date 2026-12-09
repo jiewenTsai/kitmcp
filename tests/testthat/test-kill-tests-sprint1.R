@@ -35,11 +35,12 @@ test_that("Engineering Kill Test 1: stdio JSON-RPC survives dirty .Rprofile in <
   r2 <- fromJSON(out_lines[2])
   r3 <- fromJSON(out_lines[3])
   expect_equal(r1$result$serverInfo$name, "kitmcp")
+  expect_true(grepl("provenance_footer", r1$result$instructions, fixed = TRUE))
   expect_equal(nrow(r2$result$tools), 7L)
   payload3 <- fromJSON(r3$result$content$text[1])
   expect_equal(payload3$status, "ok")
   expect_true(payload3$data$n_matched >= 8L)
-  expect_true(grepl("REQUIRED_PROVENANCE_FOOTER", r3$result$content$text[2], fixed = TRUE))
+  expect_true(grepl("MUST COPY VERBATIM AS LAST LINE", r3$result$content$text[2], fixed = TRUE))
 })
 
 test_that("Engineering Kill Test 2: Privacy firewall leaks 0 IDs on synthetic or demo_real directory", {

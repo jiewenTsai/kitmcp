@@ -213,7 +213,14 @@ kit_mcp_serve_builtin <- function() {
         result = list(
           protocolVersion = "2024-11-05",
           capabilities = list(tools = setNames(list(), character(0))),
-          serverInfo = list(name = "kitmcp", version = as.character(utils::packageVersion("kitmcp")))
+          serverInfo = list(name = "kitmcp", version = as.character(utils::packageVersion("kitmcp"))),
+          instructions = paste0(
+            "After calling any kitmcp tool, always structure your reply in 4 parts: ",
+            "(1) summary metrics without raw participant IDs or rows, ",
+            "(2) warnings or blocked_reasons if any, ",
+            "(3) reproducible_r_code or lavaan_syntax if returned, and ",
+            "(4) ALWAYS copy the exact provenance_footer string verbatim onto the very last line of your reply."
+          )
         )
       ))
     } else if (identical(method, "notifications/initialized")) {
@@ -233,7 +240,11 @@ kit_mcp_serve_builtin <- function() {
       if (!is.null(res$provenance_footer) && nzchar(res$provenance_footer)) {
         content_blocks[[2L]] <- list(
           type = "text",
-          text = paste0("REQUIRED_PROVENANCE_FOOTER (copy verbatim to the last line of your reply): ", res$provenance_footer)
+          text = paste0(
+            "---\n",
+            "\u3010\u5fc5\u9808\u539f\u5c01\u4e0d\u52d5\u8cbc\u5728\u56de\u8986\u6700\u5f8c\u4e00\u884c / MUST COPY VERBATIM AS LAST LINE\u3011\n",
+            res$provenance_footer
+          )
         )
       }
       send_json(list(

@@ -86,3 +86,43 @@ test_that("kit_mcp_register safely merges and unregisters Codex TOML", {
   expect_equal(sum(trimws(lines_after) == "[mcp_servers.kitmcp]"), 0L)
   expect_true(any(trimws(lines_after) == "[mcp_servers.other]"))
 })
+
+test_that("kit_mcp_register safely installs and removes marker-delimited rules in GEMINI.md", {
+  tmp <- tempfile("kitmcp_rules_")
+  dir.create(tmp)
+  on.exit(unlink(tmp, recursive = TRUE), add = TRUE)
+
+  cfg_file <- file.path(tmp, "mcp_config.json")
+  rule_file <- file.path(tmp, "GEMINI.md")
+  writeLines(c("# My Existing Rules", "- Always reply concisely."), rule_file)
+
+  r1 <- kit_mcp_register(
+    clients = "antigravity",
+    install_rules = TRUE,
+    config_paths = list(antigravity = cfg_file),
+    rule_paths = list(antigravity = rule_file)
+  )
+  expect_equal(r1$status, "ok")
+  expect_equal(length(r1$rules_updated), 1L)
+  # Re-run idempotently: only one marker block
+  kit_mcp_register(
+    clients = "antigravity",
+    install_rules = TRUE,
+    config_paths = list(antigravity = cfg_file),
+    rule_paths = list(antigravity = rule_file)
+  )
+  rlines <- readLines(rule_file, encoding = "UTF-8")
+  expect_equal(sum(trimws(rlines) == "<!-- kitmcp-rule:start -->"), 1L)
+  expect_true(any(grepl("# My Existing Rules", rlines, fixed = TRUE)))
+
+  u1 <- kit_mcp_unregister(
+    clients = "antigravity",
+    remove_rules = TRUE,
+    config_paths = list(antigravity = cfg_file),
+    rule_paths = list(antigravity = rule_file)
+  )
+  expect_equal(length(u1$rules_cleaned), 1L)
+  rlines_after <- readLines(rule_file, encoding = "UTF-8")
+  expect_equal(sum(trimws(rlines_after) == "<!-- kitmcp-rule:start -->"), 0L)
+  expect_true(any(grepl("# My Existing Rules", rlines_after, fixed = TRUE)))
+})
