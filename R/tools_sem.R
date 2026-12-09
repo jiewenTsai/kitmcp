@@ -140,11 +140,13 @@ kit_sem_syntax <- function(model = c("lgm", "lbm", "riclpm"),
     }
 
     syn <- paste(lines, collapse = "\n")
+    lav_path <- write_repro_script(syn, out_dir = NULL, prefix = paste0("kit_sem_", model), ext = "lav")
+    lav_uri <- encode_file_uri(lav_path)
     return(kit_result(
       status = if (length(warns) > 0) "warning" else "ok",
-      data = list(model = model, si = si, lavaan_syntax = syn),
+      data = list(model = model, si = si, lavaan_syntax = syn, syntax_path = lav_path),
       warnings = warns,
-      source_tool = sprintf("kitmcp::kit_sem_syntax (\u5957\u4ef6\uff1alavaan \u8a9e\u6cd5; model=%s, si=%s)", model, as.character(si)),
+      source_tool = sprintf("[%s](%s) (\u5957\u4ef6\uff1alavaan \u8a9e\u6cd5; model=%s, si=%s)", basename(lav_path), lav_uri, model, as.character(si)),
       disclaimer = "\u4f7f\u7528\u532f\u7e3d\u5206\u6578\u9032 SEM \u5efa\u8b70\u642d\u914d SI \u6821\u6b63\uff1b\u8acb\u4f9d\u5be6\u969b\u6536\u6582\u8207\u9069\u914d\u6307\u6a19\u5224\u8b80\uff0c\u4e0d\u4ee3\u8868\u56e0\u679c\u63a8\u8ad6\u3002"
     ))
   }
@@ -201,11 +203,13 @@ kit_sem_syntax <- function(model = c("lgm", "lbm", "riclpm"),
   )
 
   syn <- paste(lines, collapse = "\n")
+  lav_path <- write_repro_script(syn, out_dir = NULL, prefix = "kit_sem_riclpm", ext = "lav")
+  lav_uri <- encode_file_uri(lav_path)
   kit_result(
     status = if (length(warns) > 0) "warning" else "ok",
-    data = list(model = "riclpm", si = si, lavaan_syntax = syn),
+    data = list(model = "riclpm", si = si, lavaan_syntax = syn, syntax_path = lav_path),
     warnings = warns,
-    source_tool = sprintf("kitmcp::kit_sem_syntax (\u5957\u4ef6\uff1alavaan \u8a9e\u6cd5; model=riclpm, si=%s)", as.character(si)),
+    source_tool = sprintf("[%s](%s) (\u5957\u4ef6\uff1alavaan \u8a9e\u6cd5; model=riclpm, si=%s)", basename(lav_path), lav_uri, as.character(si)),
     disclaimer = "\u4f7f\u7528\u532f\u7e3d\u5206\u6578\u9032 RI-CLPM \u5efa\u8b70\u642d\u914d SI \u6821\u6b63\uff1b\u8acb\u4f9d\u5be6\u969b\u6536\u6582\u8207\u9069\u914d\u6307\u6a19\u5224\u8b80\uff0c\u4e0d\u4ee3\u8868\u56e0\u679c\u63a8\u8ad6\u3002"
   )
 }

@@ -123,11 +123,12 @@ kit_inspect_dir <- function(path, max_full_read_mb = 50) {
       warns <- c(warns, sprintf("Unreadable file(s) skipped: %s", paste(res$file_errors, collapse = ", ")))
     }
 
+    dir_uri <- encode_file_uri(path)
     kit_result(
       status = if (length(warns) > 0) "warning" else "ok",
       data = list(n_files = length(res$files), files = res$files),
       warnings = warns,
-      source_tool = "kitmcp::kit_inspect_dir (\u5957\u4ef6\uff1ahaven, callr)"
+      source_tool = sprintf("[%s](%s) (\u5957\u4ef6\uff1ahaven, callr)", basename(normalizePath(path, winslash = "/", mustWork = FALSE)), dir_uri)
     )
   }, error = function(e) {
     sanitize_error(e, code = "ERR_INSPECT_DIR")

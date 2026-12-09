@@ -128,13 +128,13 @@ test_that("Audit Fix 6: Workspace path sandbox, per-wave n >= 10 gate, regex saf
   r_out <- kit_inspect_dir(outside)
   if (!kitmcp:::is_path_allowed(outside, allow_artifact_dir = TRUE)) {
     expect_equal(r_out$status, "blocked")
-    expect_true(grepl("tools_inspect.R", r_out$provenance_footer, fixed = TRUE))
+    expect_true(grepl("kit_inspect_dir", r_out$provenance_footer, fixed = TRUE))
   }
 
   # Regex metacharacters in kit_search_codebook do not crash
   r_rx <- kit_search_codebook(query = "lanA(01)[test]")
   expect_true(r_rx$status %in% c("ok", "warning"))
-  expect_true(grepl("tools_codebook.R", r_rx$provenance_footer, fixed = TRUE))
+  expect_true(grepl("kit_search_codebook", r_rx$provenance_footer, fixed = TRUE))
 
   # Per-wave n < 10 gate in kit_score_wle
   d1 <- make_synthetic_long(n_id = 30L, waves = "T1", n_items = 4L)
@@ -143,7 +143,7 @@ test_that("Audit Fix 6: Workspace path sandbox, per-wave n >= 10 gate, regex saf
   write.csv(rbind(d1, d2), f_low, row.names = FALSE)
   r_low <- kit_score_wle(f_low, items = sprintf("a%02d", 1:4), out_dir = tmp)
   expect_equal(r_low$status, "blocked")
-  expect_true(grepl("tools_score.R", r_low$provenance_footer, fixed = TRUE))
+  expect_true(grepl("kit_score_wle", r_low$provenance_footer, fixed = TRUE))
 
   # kit_mcp_config handles single quotes and workspace cleanly
   cfg <- kit_mcp_config("claude_desktop", lib_paths = "C:/O'Brien/rlib", workspace = tmp)

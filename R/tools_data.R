@@ -121,8 +121,8 @@ kit_convert_file <- function(in_path,
       sprintf('d_conv <- read.csv("%s", check.names = FALSE)', out_path)
     }
     append_repro_log(repro, out_dir = dest_dir)
-
-    repro_uri <- encode_file_uri(file.path(dest_dir, "kit_repro_log.R"))
+    script_path <- write_repro_script(repro, out_dir = dest_dir, prefix = "kit_convert", ext = "R")
+    script_uri <- encode_file_uri(script_path)
     kit_result(
       status = "ok",
       data = list(
@@ -132,7 +132,7 @@ kit_convert_file <- function(in_path,
         missing_code_audit = res$audit
       ),
       reproducible_r_code = repro,
-      source_tool = sprintf("[kitmcp::kit_convert_file](https://github.com/jiewenTsai/kitmcp/blob/main/R/tools_data.R) / [kit_repro_log.R](%s) (\u5957\u4ef6\uff1ahaven, callr, utils)", repro_uri)
+      source_tool = sprintf("[%s](%s) (\u5957\u4ef6\uff1ahaven, callr, utils)", basename(script_path), script_uri)
     )
   }, error = function(e) {
     if (file.exists(out_path)) unlink(out_path)
@@ -310,8 +310,8 @@ kit_join_prepare <- function(files,
 
     repro <- sprintf('d_join_%s <- read.csv("%s", check.names = FALSE)', mode, out_path)
     append_repro_log(repro, out_dir = dest_dir)
-
-    repro_uri <- encode_file_uri(file.path(dest_dir, "kit_repro_log.R"))
+    script_path <- write_repro_script(repro, out_dir = dest_dir, prefix = paste0("kit_join_", mode), ext = "R")
+    script_uri <- encode_file_uri(script_path)
     kit_result(
       status = "ok",
       data = list(
@@ -326,7 +326,7 @@ kit_join_prepare <- function(files,
         columns = I(res$columns)
       ),
       reproducible_r_code = repro,
-      source_tool = sprintf("[kitmcp::kit_join_prepare](https://github.com/jiewenTsai/kitmcp/blob/main/R/tools_data.R) / [kit_repro_log.R](%s) (\u5957\u4ef6\uff1ahaven, callr, utils)", repro_uri)
+      source_tool = sprintf("[%s](%s) (\u5957\u4ef6\uff1ahaven, callr, utils)", basename(script_path), script_uri)
     )
   }, error = function(e) {
     if (file.exists(out_path)) unlink(out_path)

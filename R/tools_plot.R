@@ -111,18 +111,26 @@ kit_plot <- function(kind = c("trajectory", "ability_dist", "item_fit"),
       warns <- c(warns, sprintf("Wave(s) suppressed in ability_dist because no histogram bin met n >= 10: %s", paste(res$dropped_waves, collapse = ", ")))
     }
     aid <- register_artifact(png_path, kind = paste0("plot_", kind), meta = list(kind = kind))
+    plot_repro <- c(
+      "library(ggplot2)",
+      sprintf('agg <- readRDS("%s")', ref$meta$agg_plot_path),
+      sprintf('# Generated %s plot -> %s', kind, png_path)
+    )
+    plot_script_path <- write_repro_script(plot_repro, out_dir = dest_dir, prefix = paste0("kit_plot_", kind), ext = "R")
+    plot_script_uri <- encode_file_uri(plot_script_path)
     png_uri <- encode_file_uri(png_path)
     kit_result(
       status = if (length(warns) > 0L) "warning" else "ok",
       data = list(
         plot_artifact_id = aid,
         plot_kind = kind,
-        plot_path = png_path
+        plot_path = png_path,
+        plot_script_path = plot_script_path
       ),
       warnings = warns,
       source_tool = sprintf(
-        "[%s](%s) / [kitmcp::kit_plot](https://github.com/jiewenTsai/kitmcp/blob/main/R/tools_plot.R) (\u5957\u4ef6\uff1aggplot2, callr; kind=%s)",
-        basename(png_path), png_uri, kind
+        "[%s](%s) / [%s](%s) (\u5957\u4ef6\uff1aggplot2, callr; kind=%s)",
+        basename(plot_script_path), plot_script_uri, basename(png_path), png_uri, kind
       ),
       disclaimer = "\u672c\u5716\u50c5\u542b n >= 10 \u53bb\u8b58\u5225\u5316\u5f59\u7e3d\u7d71\u8a08\uff0c\u4e0d\u542b\u53d7\u8a66\u8005\u500b\u8cc7\uff1b\u8acb\u4f9d\u539f\u8cc7\u6599\u5eab IRB \u8207 DUA \u898f\u7bc4\u4f7f\u7528\u3002"
     )

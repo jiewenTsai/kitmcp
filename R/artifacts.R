@@ -82,3 +82,10 @@ append_repro_log <- function(code_lines, out_dir = NULL) {
   cat(paste(c(header, code_lines, ""), collapse = "\n"), "\n", file = log_path, append = TRUE)
   log_path
 }
+
+write_repro_script <- function(code_lines, out_dir = NULL, prefix = "kit_script", ext = "R") {
+  d <- kit_artifact_dir(out_dir)
+  p <- next_artifact_path(d, prefix, ext)
+  writeLines(enc2utf8(code_lines), p, useBytes = TRUE)
+  normalizePath(p, winslash = "/", mustWork = FALSE)
+}
