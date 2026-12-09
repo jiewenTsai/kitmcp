@@ -437,6 +437,7 @@ kit_mcp_doctor <- function() {
     lib_paths = libs,
     path_warnings = I(unique(path_warns)),
     packages = as.list(installed),
+    clients = kit_mcp_detect_clients(),
     recommended_engine = if (installed["mcptools"] && installed["ellmer"]) "mcptools" else "builtin"
   )
 }

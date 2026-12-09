@@ -85,7 +85,21 @@ kit_score_wle(f, items = c("a01", "a02", "a03"), out_dir = tmp)$status
 
 ## Configure Your AI Client
 
-`kitmcp` detects the exact config path and generates the local `Rscript` entry for `"antigravity"`, `"claude_desktop"`, `"claude_code"`, `"gemini_cli"`, `"codex"`, and `"cursor"`:
+### Automatic Registration (Recommended)
+
+`kitmcp` detects installed AI clients (`antigravity`, `claude_desktop`, `claude_code`, `gemini_cli`, `codex`, `cursor`) and safely merges only the `kitmcp` entry (with `.bak` backup; never overwrites other MCP servers or account settings):
+
+```r
+library(kitverse)
+kit_mcp_register()   # auto-detects installed AI tools and registers kitmcp
+```
+
+- **Installed `kitverse` first, and installed an AI IDE later?** Simply double-click the **"KIT 工具更新"** desktop shortcut (or run `kitmcp::kit_mcp_register()` in R) after installing the AI tool, then restart the AI tool.
+- To lock a specific folder for desktop clients like Claude Desktop: `kit_mcp_register(workspace = "C:/path/to/your_project")`.
+- To remove registration cleanly: `kit_mcp_unregister()`.
+
+<details>
+<summary>Manual JSON / TOML snippet</summary>
 
 ```r
 library(kitverse)
@@ -97,14 +111,14 @@ kit_mcp_config_path("claude_desktop")
 cat(kit_mcp_config("claude_desktop", workspace = "C:/path/to/your_project"), "\n")
 ```
 
-If you installed packages into a custom library folder, pass `lib_paths = "C:/kit_workshop/rlib"`.
-
 Default `claude_desktop` config locations:
 - **Windows**: `%APPDATA%/Claude/claude_desktop_config.json`
 - **macOS**: `~/Library/Application Support/Claude/claude_desktop_config.json`
 - **Ubuntu / Linux**: `~/.config/Claude/claude_desktop_config.json`
 
 > **Do not overwrite existing servers**: If your config file already has other entries inside `"mcpServers"`, merge only the `"kitmcp": { ... }` block into `"mcpServers"` and restart your AI client.
+
+</details>
 
 ---
 

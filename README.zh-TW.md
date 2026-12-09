@@ -43,11 +43,11 @@ d <- data.frame(id = sprintf("S%03d", 1:60), wave = "T1",
 f <- file.path(tmp, "demo.csv"); write.csv(d, f, row.names = FALSE)
 kit_score_wle(f, items = c("a01", "a02", "a03"), out_dir = tmp)$status
 
-# 3. 產生這台電腦的 MCP 設定（桌面版建議以 workspace 鎖定工作資料夾）
-kit_mcp_config_path("claude_desktop")
-cat(kit_mcp_config("claude_desktop", workspace = "C:/你的研究專案資料夾"), "\n")
+# 3. 自動安全註冊到本機已安裝的 AI 工具（會保留其他 MCP 設定並先備份 .bak）
+kit_mcp_register()
 ```
 
-> **注意**：若設定檔內已有其他 MCP Server，請只把 `"kitmcp": { ... }` 合併進既有的 `"mcpServers"` 物件中，不要覆蓋原檔。
+- **如果先裝 `kitverse`，之後才裝 Claude Desktop / Antigravity / Cursor / Claude Code**：裝好 AI 工具後，只要雙擊桌面的「**KIT 工具更新**」捷徑（或在 R 執行 `kitmcp::kit_mcp_register()`），就會自動完成連線，重開 AI 工具即可使用。
+- 若需手動查看設定內容，可執行 `kit_mcp_config_path("claude_desktop")` 與 `cat(kit_mcp_config("claude_desktop"), "\n")`；若要移除連線則執行 `kit_mcp_unregister()`。
 
 詳細跨平台進階設定、隱私沙盒與 AI 規則片段請見英文主文件 [README.md](README.md)。

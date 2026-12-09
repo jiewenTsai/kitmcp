@@ -1,0 +1,88 @@
+library(testthat)
+library(jsonlite)
+library(kitmcp)
+
+test_that("kit_mcp_register safely merges JSON, preserves other keys, backs up, and unregisters", {
+  tmp <- tempfile("kitmcp_reg_")
+  dir.create(tmp)
+  on.exit(unlink(tmp, recursive = TRUE), add = TRUE)
+
+  json_cfg <- file.path(tmp, "claude_desktop_config.json")
+  existing <- list(
+    theme = "dark",
+    mcpServers = list(
+      other_tool = list(command = "node", args = list("server.js"))
+    )
+  )
+  writeLines(toJSON(existing, pretty = TRUE, auto_unbox = TRUE), json_cfg)
+
+  overrides <- list(claude_desktop = json_cfg)
+  res <- kit_mcp_register(
+    clients = "claude_desktop",
+    workspace = tmp,
+    backup = TRUE,
+    config_paths = overrides
+  )
+  expect_equal(res$status, "ok")
+  expect_equal(res$registered, "claude_desktop")
+  expect_true(file.exists(paste0(json_cfg, ".bak")))
+
+  merged <- read_json(json_cfg, simplifyVector = FALSE)
+  expect_equal(merged$theme, "dark")
+  expect_equal(merged$mcpServers$other_tool$command, "node")
+  expect_true(!is.null(merged$mcpServers$kitmcp))
+  expect_equal(merged$mcpServers$kitmcp$env$KITMCP_ROOT, normalizePath(tmp, winslash = "/", mustWork = FALSE))
+
+  # Idempotent unregister preserves other_tool and theme
+  unreg <- kit_mcp_unregister(clients = "claude_desktop", backup = FALSE, config_paths = overrides)
+  expect_equal(unreg$unregistered, "claude_desktop")
+  after <- read_json(json_cfg, simplifyVector = FALSE)
+  expect_equal(after$theme, "dark")
+  expect_equal(after$mcpServers$other_tool$command, "node")
+  expect_null(after$mcpServers$kitmcp)
+})
+
+test_that("kit_mcp_register aborts safely on malformed JSON without overwriting", {
+  tmp <- tempfile("kitmcp_badjson_")
+  dir.create(tmp)
+  on.exit(unlink(tmp, recursive = TRUE), add = TRUE)
+
+  bad_cfg <- file.path(tmp, "mcp.json")
+  writeLines("{ broken json", bad_cfg)
+
+  res <- kit_mcp_register(clients = "cursor", config_paths = list(cursor = bad_cfg))
+  expect_equal(res$status, "failed")
+  expect_equal(res$skipped, "cursor")
+  expect_equal(readLines(bad_cfg), "{ broken json")
+})
+
+test_that("kit_mcp_register safely merges and unregisters Codex TOML", {
+  tmp <- tempfile("kitmcp_toml_")
+  dir.create(tmp)
+  on.exit(unlink(tmp, recursive = TRUE), add = TRUE)
+
+  toml_cfg <- file.path(tmp, "config.toml")
+  writeLines(c(
+    'model = "o3"',
+    "",
+    "[mcp_servers.other]",
+    'command = "python"'
+  ), toml_cfg)
+
+  overrides <- list(codex = toml_cfg)
+  r1 <- kit_mcp_register(clients = "codex", workspace = tmp, config_paths = overrides)
+  expect_equal(r1$status, "ok")
+  # Re-run idempotently: should only have one [mcp_servers.kitmcp]
+  r2 <- kit_mcp_register(clients = "codex", workspace = tmp, config_paths = overrides)
+  expect_equal(r2$status, "ok")
+
+  lines <- readLines(toml_cfg)
+  expect_equal(sum(trimws(lines) == "[mcp_servers.kitmcp]"), 1L)
+  expect_true(any(grepl('model = "o3"', lines, fixed = TRUE)))
+  expect_true(any(trimws(lines) == "[mcp_servers.other]"))
+
+  kit_mcp_unregister(clients = "codex", config_paths = overrides)
+  lines_after <- readLines(toml_cfg)
+  expect_equal(sum(trimws(lines_after) == "[mcp_servers.kitmcp]"), 0L)
+  expect_true(any(trimws(lines_after) == "[mcp_servers.other]"))
+})
