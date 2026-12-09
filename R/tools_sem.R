@@ -12,8 +12,12 @@ kit_sem_syntax <- function(model = c("lgm", "lbm", "riclpm"),
                            score_artifact_id_x = NULL,
                            score_artifact_id_y = NULL,
                            suffix_x = "",
-                           suffix_y = "") {
+                           suffix_y = "",
+                           out_dir = NULL) {
   model <- match.arg(model)
+  if (!is.null(out_dir) && nzchar(out_dir) && !is_path_allowed(out_dir)) {
+    return(kit_result(status = "blocked", blocked_reasons = "out_dir is outside the allowed workspace directory (\u8f38\u51fa\u8cc7\u6599\u593e\u8d85\u51fa\u5de5\u4f5c\u5340\u5141\u8a31\u7bc4\u570d).", source_tool = "kitmcp::kit_sem_syntax"))
+  }
 
   warns <- character(0)
 
@@ -72,7 +76,7 @@ kit_sem_syntax <- function(model = c("lgm", "lbm", "riclpm"),
     if (any(rel_x <= 0, na.rm = TRUE)) {
       return(kit_result(
         status = "blocked",
-        blocked_reasons = "Reliability <= 0 detected for X; SI correction would cause Heywood case.",
+        blocked_reasons = "Reliability <= 0 detected for X; SI correction would cause Heywood case (\u4fe1\u5ea6 <= 0 \u82e5\u5f37\u5236 SI \u6821\u6b63\u6703\u7522\u751f\u8ca0\u8aa4\u5dee\u8b8a\u7570\u6578 Heywood case\uff0c\u5df2\u81ea\u52d5\u963b\u64cb).",
         source_tool = "kitmcp::kit_sem_syntax"
       ))
     }
@@ -140,7 +144,7 @@ kit_sem_syntax <- function(model = c("lgm", "lbm", "riclpm"),
     }
 
     syn <- paste(lines, collapse = "\n")
-    lav_path <- write_repro_script(syn, out_dir = NULL, prefix = paste0("kit_sem_", model), ext = "lav")
+    lav_path <- write_repro_script(syn, out_dir = out_dir, prefix = paste0("kit_sem_", model), ext = "lav")
     lav_uri <- encode_file_uri(lav_path)
     return(kit_result(
       status = if (length(warns) > 0) "warning" else "ok",
@@ -155,7 +159,14 @@ kit_sem_syntax <- function(model = c("lgm", "lbm", "riclpm"),
   if (is.null(vars_y) || length(vars_y) != k) {
     return(kit_result(
       status = "blocked",
-      blocked_reasons = "RI-CLPM requires vars_y with the same number of waves as vars_x.",
+      blocked_reasons = "RI-CLPM requires vars_y with the same number of waves as vars_x (RI-CLPM \u9700\u8981 vars_y \u8207 vars_x \u6ce2\u6b21\u6578\u76f8\u540c).",
+      source_tool = "kitmcp::kit_sem_syntax"
+    ))
+  }
+  if (length(intersect(vars_x, vars_y)) > 0L) {
+    return(kit_result(
+      status = "blocked",
+      blocked_reasons = sprintf("RI-CLPM vars_x and vars_y overlap (%s). Use distinct variable names or suffix_x/suffix_y (RI-CLPM \u7684 X \u8207 Y \u8b8a\u9805\u540d\u7a31\u91cd\u758a\uff0c\u8acb\u52a0\u4e0a suffix_x/suffix_y).", paste(intersect(vars_x, vars_y), collapse = ", ")),
       source_tool = "kitmcp::kit_sem_syntax"
     ))
   }
@@ -203,7 +214,7 @@ kit_sem_syntax <- function(model = c("lgm", "lbm", "riclpm"),
   )
 
   syn <- paste(lines, collapse = "\n")
-  lav_path <- write_repro_script(syn, out_dir = NULL, prefix = "kit_sem_riclpm", ext = "lav")
+  lav_path <- write_repro_script(syn, out_dir = out_dir, prefix = "kit_sem_riclpm", ext = "lav")
   lav_uri <- encode_file_uri(lav_path)
   kit_result(
     status = if (length(warns) > 0) "warning" else "ok",

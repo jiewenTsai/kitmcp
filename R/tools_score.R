@@ -5,7 +5,8 @@ kit_score_wle <- function(artifact_id_or_path,
                           id_col = "id",
                           wave_col = "wave",
                           items,
-                          dataset_source = "data1",
+                          dataset_source = "auto",
+                          already_reverse_coded = FALSE,
                           ceiling_warn = 0.05,
                           ceiling_crit = 0.15,
                           floor_warn = 0.05,
@@ -13,13 +14,17 @@ kit_score_wle <- function(artifact_id_or_path,
                           out_dir = NULL) {
   ref <- resolve_artifact(artifact_id_or_path)
   if (is.null(ref) || !file.exists(ref$path)) {
-    return(kit_result(status = "blocked", blocked_reasons = "Input file or artifact_id not found.", source_tool = "kitmcp::kit_score_wle"))
+    return(kit_result(status = "blocked", blocked_reasons = "Input file or artifact_id not found (\u627e\u4e0d\u5230\u8f38\u5165\u6a94\u6848\u6216 artifact_id).", source_tool = "kitmcp::kit_score_wle"))
   }
   if (!is_path_allowed(ref$path) || (!is.null(out_dir) && nzchar(out_dir) && !is_path_allowed(out_dir))) {
-    return(kit_result(status = "blocked", blocked_reasons = "Path is outside the allowed workspace directory.", source_tool = "kitmcp::kit_score_wle"))
+    return(kit_result(status = "blocked", blocked_reasons = "Path is outside the allowed workspace directory (\u8def\u5f91\u8d85\u51fa\u5de5\u4f5c\u5340\u5141\u8a31\u7bc4\u570d).", source_tool = "kitmcp::kit_score_wle"))
   }
 
-  val <- kit_validate_item_selection(items, dataset_source = dataset_source)
+  val <- kit_validate_item_selection(
+    items,
+    dataset_source = dataset_source,
+    already_reverse_coded = isTRUE(already_reverse_coded)
+  )
   if (val$status == "blocked") {
     return(val)
   }
@@ -39,7 +44,9 @@ kit_score_wle <- function(artifact_id_or_path,
         d <- if (ext == "sav") {
           suppressPackageStartupMessages(haven::read_sav(src_path))
         } else {
-          utils::read.csv(src_path, check.names = FALSE, stringsAsFactors = FALSE)
+          tmp_d <- utils::read.csv(src_path, check.names = FALSE, stringsAsFactors = FALSE, fileEncoding = "UTF-8-BOM")
+          if (ncol(tmp_d) > 0L) names(tmp_d)[1L] <- sub("^\ufeff", "", names(tmp_d)[1L])
+          tmp_d
         }
 
         missing_cols <- setdiff(c(id_c, wave_c, it_cols), names(d))
@@ -54,6 +61,9 @@ kit_score_wle <- function(artifact_id_or_path,
         )
         if (length(unique(clean$id)) < 10L) {
           return(list(blocked = TRUE, reason = sprintf("Cell size n = %d is below minimum privacy threshold (10).", length(unique(clean$id)))))
+        }
+        if (anyDuplicated(paste0(clean$id, "||", clean$wave)) > 0L) {
+          return(list(blocked = TRUE, reason = "Duplicate (id, wave) rows detected. Resolve duplicate records with kit_join_prepare before scoring (\u5075\u6e2c\u5230\u91cd\u8907\u7684 id + wave \u5217\uff0c\u8acb\u5148\u6e05\u7406\u91cd\u8907\u500b\u6848\u518d\u8a08\u5206)."))
         }
 
         kit_codes <- c(7777, 8888, 9995, 9996, 9999)
@@ -73,9 +83,24 @@ kit_score_wle <- function(artifact_id_or_path,
           ))
         }
 
-        # Order waves naturally (preserve first appearance or numeric suffix order)
+        # Order waves naturally: support M3..M144, 3M..144M, 小1..小6 (78..138m), 國1..國3 (150..174m)
         waves <- unique(clean$wave)
-        w_num <- suppressWarnings(as.numeric(gsub("[^0-9.]", "", waves)))
+        wave_rank <- function(wv) {
+          vapply(wv, function(w) {
+            wl <- tolower(trimws(w))
+            if (grepl("\u570b[1-3]", w)) {
+              g <- suppressWarnings(as.numeric(sub(".*\u570b([1-3]).*", "\\1", w)))
+              return(144 + g * 12)
+            }
+            if (grepl("\u5c0f[1-6]", w)) {
+              g <- suppressWarnings(as.numeric(sub(".*\u5c0f([1-6]).*", "\\1", w)))
+              return(72 + g * 12)
+            }
+            m <- regmatches(wl, regexec("([0-9]+(\\.[0-9]+)?)", wl))[[1L]]
+            if (length(m) >= 2L) suppressWarnings(as.numeric(m[2L])) else NA_real_
+          }, numeric(1L))
+        }
+        w_num <- wave_rank(waves)
         if (!any(is.na(w_num)) && length(unique(w_num)) == length(waves)) {
           waves <- waves[order(w_num)]
         }
@@ -108,7 +133,7 @@ kit_score_wle <- function(artifact_id_or_path,
             }
           }
           if (!all(visited)) {
-            return(list(blocked = TRUE, reason = "Disconnected multi-wave design: waves do not form a single connected anchor graph."))
+            return(list(blocked = TRUE, reason = "Disconnected multi-wave design: waves do not form a single connected anchor graph (\u8de8\u6ce2\u6b21\u7f3a\u4e4f\u5171\u540c\u9328\u984c\uff0c\u7121\u6cd5\u653e\u5728\u540c\u4e00\u91cf\u5c3a\u4e0a\uff1b\u8acb\u78ba\u8a8d\u5404\u6ce2\u6709\u91cd\u758a\u984c\u6216\u6539\u9010\u6ce2\u8a08\u5206)."))
           }
         }
 
@@ -207,10 +232,14 @@ kit_score_wle <- function(artifact_id_or_path,
             stringsAsFactors = FALSE
           )
         })
+        # Save privacy-safe aggregate data + anonymized item_obj (zero participant IDs/rows) for kit_plot
+        safe_item_obj <- item_obj
+        if (!is.null(safe_item_obj$design)) safe_item_obj$design <- NULL
         saveRDS(list(
           reliability = rel_df,
           item_fit = fit_df,
-          bins = do.call(rbind, bin_rows)
+          bins = do.call(rbind, bin_rows),
+          item_obj = safe_item_obj
         ), dst_agg)
 
         list(
@@ -307,30 +336,31 @@ kit_score_wle <- function(artifact_id_or_path,
       )
     )
 
-    items_r <- paste(sprintf('"%s"', items), collapse = ", ")
+    items_r <- paste(vapply(items, deparse, character(1L)), collapse = ", ")
     read_expr <- if (tolower(tools::file_ext(ref$path)) == "sav") {
-      sprintf('df_in <- as.data.frame(haven::read_sav("%s"))', ref$path)
+      sprintf("df_in <- as.data.frame(haven::read_sav(%s))", deparse(ref$path))
     } else {
-      sprintf('df_in <- read.csv("%s", check.names = FALSE)', ref$path)
+      sprintf('df_in <- read.csv(%s, check.names = FALSE, fileEncoding = "UTF-8-BOM")', deparse(ref$path))
     }
     repro <- c(
-      'library(kits)',
+      "library(kits)",
       read_expr,
-      sprintf('items_vec <- c(%s)', items_r),
-      'kit_codes <- c(7777, 8888, 9995, 9996, 9999)',
-      'X <- as.matrix(df_in[, items_vec, drop = FALSE])',
-      'X[X %in% kit_codes] <- NA_real_',
-      'for (j in seq_len(ncol(X))) { m <- min(X[, j], na.rm = TRUE); if (is.finite(m) && m != 0) X[, j] <- X[, j] - m }',
+      sprintf("items_vec <- c(%s)", items_r),
+      "kit_codes <- c(7777, 8888, 9995, 9996, 9999)",
+      "X <- as.matrix(df_in[, items_vec, drop = FALSE])",
+      "X[X %in% kit_codes] <- NA_real_",
+      "for (j in seq_len(ncol(X))) { m <- min(X[, j], na.rm = TRUE); if (is.finite(m) && m != 0) X[, j] <- X[, j] - m }",
+      "has_any <- rowSums(!is.na(X)) > 0L",
+      "X <- X[has_any, , drop = FALSE]; df_in <- df_in[has_any, , drop = FALSE]",
       'item_obj <- kits_item(X, scale = "scale")',
-      sprintf('waves_u <- unique(as.character(df_in[["%s"]]))', wave_col),
-      'w_num <- suppressWarnings(as.numeric(gsub("[^0-9.]", "", waves_u)))',
-      'if (!any(is.na(w_num)) && length(unique(w_num)) == length(waves_u)) waves_u <- waves_u[order(w_num)]',
-      'rel_check <- do.call(rbind, lapply(seq_along(waves_u), function(i) {',
-      sprintf('  idx <- which(as.character(df_in[["%s"]]) == waves_u[i])', wave_col),
-      '  Xw <- X[idx, , drop = FALSE]; Xw <- Xw[, colSums(!is.na(Xw)) > 0, drop = FALSE]',
+      "subj_df <- as.data.frame(kits_subj(X, item_obj))",
+      sprintf("waves_u <- unique(as.character(df_in[[%s]]))", deparse(wave_col)),
+      "rel_check <- do.call(rbind, lapply(seq_along(waves_u), function(i) {",
+      sprintf("  idx <- which(as.character(df_in[[%s]]) == waves_u[i])", deparse(wave_col)),
+      "  Xw <- X[idx, , drop = FALSE]; Xw <- Xw[, colSums(!is.na(Xw)) > 0, drop = FALSE]",
       '  r <- summary(item_obj, data = Xw, type = "reliability")$reliability',
-      '  data.frame(time = i, wave = waves_u[i], ability_rel = r$bechger, error_var = r$error_var)',
-      '}))'
+      "  data.frame(time = i, wave = waves_u[i], ability_rel = r$bechger, error_var = r$error_var)",
+      "}))"
     )
     append_repro_log(repro, out_dir = dest_dir)
     script_path <- write_repro_script(repro, out_dir = dest_dir, prefix = "kit_score_wle", ext = "R")

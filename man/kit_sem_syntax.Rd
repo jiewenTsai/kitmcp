@@ -1,26 +1,41 @@
 \name{kit_sem_syntax}
 \alias{kit_sem_syntax}
-\title{kit_sem_syntax}
+\title{Generate Guardrailed lavaan/JASP SEM Syntax}
 \usage{
-kit_sem_syntax(model = c("lgm", "lbm", "riclpm"), vars_x = NULL, vars_y = NULL, error_vars_x = NULL, error_vars_y = NULL, rel_x = NULL, rel_y = NULL, si = TRUE, score_artifact_id_x = NULL, score_artifact_id_y = NULL, suffix_x = "", suffix_y = "")
+kit_sem_syntax(
+  model = c("lgm", "lbm", "riclpm"),
+  vars_x = NULL,
+  vars_y = NULL,
+  error_vars_x = NULL,
+  error_vars_y = NULL,
+  rel_x = NULL,
+  rel_y = NULL,
+  si = TRUE,
+  score_artifact_id_x = NULL,
+  score_artifact_id_y = NULL,
+  suffix_x = "",
+  suffix_y = "",
+  out_dir = NULL
+)
 }
 \arguments{
-  \item{model}{Parameter \code{model}.}
-  \item{vars_x}{Parameter \code{vars_x}.}
-  \item{vars_y}{Parameter \code{vars_y}.}
-  \item{error_vars_x}{Parameter \code{error_vars_x}.}
-  \item{error_vars_y}{Parameter \code{error_vars_y}.}
-  \item{rel_x}{Parameter \code{rel_x}.}
-  \item{rel_y}{Parameter \code{rel_y}.}
-  \item{si}{Parameter \code{si}.}
-  \item{score_artifact_id_x}{Parameter \code{score_artifact_id_x}.}
-  \item{score_artifact_id_y}{Parameter \code{score_artifact_id_y}.}
-  \item{suffix_x}{Parameter \code{suffix_x}.}
-  \item{suffix_y}{Parameter \code{suffix_y}.}
-}
-\description{
-Part of the \pkg{kitmcp} local MCP server and setup utilities.
+\item{model}{Model type: lgm, lbm, or riclpm.}
+\item{vars_x}{Optional variable names for X.}
+\item{vars_y}{Optional variable names for Y (RI-CLPM).}
+\item{error_vars_x}{Optional error variances for X.}
+\item{error_vars_y}{Optional error variances for Y.}
+\item{rel_x}{Optional reliabilities for X.}
+\item{rel_y}{Optional reliabilities for Y.}
+\item{si}{If TRUE, apply Single-Indicator (SI) reliability correction.}
+\item{score_artifact_id_x}{Authoritative score_artifact_id for X.}
+\item{score_artifact_id_y}{Authoritative score_artifact_id for Y.}
+\item{suffix_x}{Optional variable suffix for X.}
+\item{suffix_y}{Optional variable suffix for Y.}
+\item{out_dir}{Optional output directory for saved .lav syntax file.}
 }
 \value{
-A structured list or character string.
+A guardrailed kitmcp result list with lavaan_syntax and syntax_path.
+}
+\description{
+Generates guardrailed lavaan/JASP syntax for LGM, Latent Basis LBM, and RI-CLPM with SI correction.
 }

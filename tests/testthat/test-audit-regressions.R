@@ -181,3 +181,80 @@ test_that("Audit Fix 8: Full 2,603-item KIT codebook loads and enforces token-sa
   expect_true(r_ca$data$n_matched >= 500L)
   expect_equal(r_ca$data$n_returned, 10L)
 })
+
+test_that("Audit Fix 9 (v0.3.0): BOM roundtrip, wave boundary, Chinese aliases, reverse guard, item_map, drift & DIF", {
+  # 1. Chinese respondent alias & exact wave boundary (M3 must NOT match M36)
+  r_zh <- kit_search_codebook(query = "", respondent = "\u8001\u5e2b", limit = 5L)
+  expect_equal(r_zh$status, "ok")
+  expect_true(all(r_zh$data$items$respondent_group == "childcare_teacher"))
+
+  r_m3 <- kit_search_codebook(query = "", wave = "M3", limit = 30L)
+  expect_equal(r_m3$status, "ok")
+  # Verify offset pagination returns different items
+  r_p2 <- kit_search_codebook(query = "", wave = "M3", limit = 5L, offset = 5L)
+  expect_equal(r_p2$data$offset, 5L)
+  expect_false(any(r_p2$data$items$var_name %in% r_m3$data$items$var_name[1:5]))
+
+  # 2. Compact token budget for broad Chinese query
+  r_emo <- kit_search_codebook(query = "\u60c5\u7dd2")
+  sz <- nchar(jsonlite::toJSON(r_emo, auto_unbox = TRUE), type = "bytes")
+  expect_lt(sz, 13000L)
+
+  # 3. Validation guardrails: auto dataset_source, non-PCM admin block, reverse-coded block
+  v_t <- kit_validate_item_selection(c("T11001", "T11002", "T11003"))
+  expect_true(v_t$status %in% c("ok", "warning"))
+  v_admin <- kit_validate_item_selection(c("addconfirm", "birthdayconfirm"))
+  expect_equal(v_admin$status, "blocked")
+  v_cross <- kit_validate_item_selection(c("lanA01", "T11001"))
+  expect_equal(v_cross$status, "blocked")
+  v_rev_blk <- kit_validate_item_selection(c("socB04", "socB05"))
+  expect_equal(v_rev_blk$status, "blocked")
+
+  # 4. kit_plot null-ref error message order
+  p_bad <- kit_plot("trajectory", "nonexistent_id_xyz")
+  expect_equal(p_bad$status, "blocked")
+  expect_true(grepl("score_artifact_id", p_bad$blocked_reasons[1], fixed = TRUE))
+
+  # 5. UTF-8 BOM convert -> join -> score -> item_map + drift + DIF
+  tmp <- tempfile("kitmcp_v030_")
+  dir.create(tmp)
+  on.exit(unlink(tmp, recursive = TRUE), add = TRUE)
+  d1 <- make_synthetic_long(n_id = 40L, waves = "M24", n_items = 4L)
+  d2 <- make_synthetic_long(n_id = 40L, waves = "M36", n_items = 4L)
+  d1$grp <- rep(c("A", "B"), each = 20L)
+  d2$grp <- rep(c("A", "B"), each = 20L)
+  f1 <- file.path(tmp, "w1.csv")
+  f2 <- file.path(tmp, "w2.csv")
+  write.csv(d1, f1, row.names = FALSE)
+  write.csv(d2, f2, row.names = FALSE)
+
+  c1 <- kit_convert_file(f1, out_format = "csv", out_dir = tmp)
+  c2 <- kit_convert_file(f2, out_format = "csv", out_dir = tmp)
+  expect_equal(c1$status, "ok")
+  expect_true(nzchar(c1$data$summary_table_md))
+
+  jn <- kit_join_prepare(
+    files = c(c1$data$output_artifact_id, c2$data$output_artifact_id),
+    waves = c("M24", "M36"),
+    mode = "long",
+    out_dir = tmp
+  )
+  expect_equal(jn$status, "ok")
+  expect_true(nzchar(jn$data$summary_table_md))
+
+  sc <- kit_score_wle(jn$data$output_artifact_id, items = sprintf("a%02d", 1:4), out_dir = tmp)
+  expect_true(sc$status %in% c("ok", "warning"))
+
+  pm <- kit_plot("item_map", sc$data$score_artifact_id, out_dir = tmp)
+  expect_equal(pm$status, "ok")
+  expect_true(file.exists(pm$data$plot_path))
+  expect_true(nzchar(pm$reproducible_r_code))
+
+  dr <- kit_check_drift(jn$data$output_artifact_id, items = sprintf("a%02d", 1:4), ref_wave = "M24", target_wave = "M36", min_n = 10L, out_dir = tmp)
+  expect_true(dr$status %in% c("ok", "warning"))
+  expect_true(nzchar(dr$data$summary_table_md))
+
+  df_res <- kit_check_dif(jn$data$output_artifact_id, items = sprintf("a%02d", 1:4), group_col = "grp", wave = "M24", out_dir = tmp)
+  expect_true(df_res$status %in% c("ok", "warning"))
+  expect_true(nzchar(df_res$data$summary_table_md))
+})

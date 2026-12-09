@@ -36,7 +36,12 @@ kit_convert_file <- function(in_path,
         d <- if (ext == "sav") {
           suppressPackageStartupMessages(haven::read_sav(src_path))
         } else {
-          utils::read.csv(src_path, check.names = FALSE, stringsAsFactors = FALSE)
+          tmp_d <- utils::read.csv(src_path, check.names = FALSE, stringsAsFactors = FALSE, fileEncoding = "UTF-8-BOM")
+          if (ncol(tmp_d) > 0L) names(tmp_d)[1L] <- sub("^\ufeff", "", names(tmp_d)[1L])
+          tmp_d
+        }
+        if (requireNamespace("kitDesign", quietly = TRUE) && exists("kit_fix_utf8_df", envir = asNamespace("kitDesign"), inherits = FALSE)) {
+          d <- tryCatch(kitDesign::kit_fix_utf8_df(d), error = function(e) d)
         }
 
         if (nrow(d) < 10L) {
@@ -81,6 +86,9 @@ kit_convert_file <- function(in_path,
         }
 
         if (fmt == "sav") {
+          if (requireNamespace("kitDesign", quietly = TRUE) && exists("kit_sav_safe_names", envir = asNamespace("kitDesign"), inherits = FALSE)) {
+            names(d) <- tryCatch(kitDesign::kit_sav_safe_names(names(d)), error = function(e) names(d))
+          }
           suppressPackageStartupMessages(haven::write_sav(d, dst_path))
         } else {
           # Write UTF-8 BOM + CSV bytes on the SAME binary connection (never truncated!)
@@ -116,20 +124,26 @@ kit_convert_file <- function(in_path,
 
     aid <- register_artifact(out_path, kind = "file", meta = list(n_rows = res$n_rows, n_cols = res$n_cols))
     repro <- if (out_format == "sav") {
-      sprintf('d_conv <- haven::read_sav("%s")', out_path)
+      sprintf("d_conv <- haven::read_sav(%s)", deparse(out_path))
     } else {
-      sprintf('d_conv <- read.csv("%s", check.names = FALSE)', out_path)
+      sprintf('d_conv <- read.csv(%s, check.names = FALSE, fileEncoding = "UTF-8-BOM")', deparse(out_path))
     }
     append_repro_log(repro, out_dir = dest_dir)
     script_path <- write_repro_script(repro, out_dir = dest_dir, prefix = "kit_convert", ext = "R")
     script_uri <- encode_file_uri(script_path)
+    audit_df <- data.frame(
+      missing_code = names(res$audit),
+      recoded_cells = as.integer(unlist(res$audit)),
+      stringsAsFactors = FALSE
+    )
     kit_result(
       status = "ok",
       data = list(
         output_artifact_id = aid,
         n_rows = res$n_rows,
         n_cols = res$n_cols,
-        missing_code_audit = res$audit
+        missing_code_audit = res$audit,
+        summary_table_md = format_md_table(audit_df)
       ),
       reproducible_r_code = repro,
       source_tool = sprintf("[%s](%s) (\u5957\u4ef6\uff1ahaven, callr, utils)", basename(script_path), script_uri)
@@ -154,7 +168,14 @@ kit_join_prepare <- function(files,
   if (length(files) != length(waves) || length(files) < 2L) {
     return(kit_result(
       status = "blocked",
-      blocked_reasons = "Provide at least 2 files with matching wave names.",
+      blocked_reasons = "Provide at least 2 files with matching wave names (\u8acb\u81f3\u5c11\u63d0\u4f9b 2 \u500b\u6a94\u6848\u8207\u5c0d\u61c9\u7684\u6ce2\u6b21\u540d\u7a31).",
+      source_tool = "kitmcp::kit_join_prepare"
+    ))
+  }
+  if (anyDuplicated(as.character(waves)) > 0L) {
+    return(kit_result(
+      status = "blocked",
+      blocked_reasons = sprintf("Duplicate wave names detected: %s. Each file must have a unique wave name (\u6ce2\u6b21\u540d\u7a31\u4e0d\u53ef\u91cd\u8907).", paste(unique(waves[duplicated(waves)]), collapse = ", ")),
       source_tool = "kitmcp::kit_join_prepare"
     ))
   }
@@ -197,7 +218,9 @@ kit_join_prepare <- function(files,
           d <- if (ext == "sav") {
             suppressPackageStartupMessages(haven::read_sav(paths[i]))
           } else {
-            utils::read.csv(paths[i], check.names = FALSE, stringsAsFactors = FALSE)
+            tmp_d <- utils::read.csv(paths[i], check.names = FALSE, stringsAsFactors = FALSE, fileEncoding = "UTF-8-BOM")
+            if (ncol(tmp_d) > 0L) names(tmp_d)[1L] <- sub("^\ufeff", "", names(tmp_d)[1L])
+            tmp_d
           }
           if (!(id_c %in% names(d))) {
             return(list(blocked = TRUE, reason = sprintf("ID column '%s' missing in wave '%s'.", id_c, w_nms[i])))
@@ -308,10 +331,16 @@ kit_join_prepare <- function(files,
       columns = res$columns
     ))
 
-    repro <- sprintf('d_join_%s <- read.csv("%s", check.names = FALSE)', mode, out_path)
+    repro <- sprintf('d_join_%s <- read.csv(%s, check.names = FALSE, fileEncoding = "UTF-8-BOM")', mode, deparse(out_path))
     append_repro_log(repro, out_dir = dest_dir)
     script_path <- write_repro_script(repro, out_dir = dest_dir, prefix = paste0("kit_join_", mode), ext = "R")
     script_uri <- encode_file_uri(script_path)
+    cp <- summarize_columns_preview(res$columns, max_preview = 40L)
+    join_tbl <- data.frame(
+      wave = names(res$n_before_by_wave),
+      n_before = as.integer(unlist(res$n_before_by_wave)),
+      stringsAsFactors = FALSE
+    )
     kit_result(
       status = "ok",
       data = list(
@@ -323,7 +352,10 @@ kit_join_prepare <- function(files,
         n_unique_ids = res$n_unique_ids,
         n_before_by_wave = res$n_before_by_wave,
         duplicate_key_check = "passed",
-        columns = I(res$columns)
+        summary_table_md = format_md_table(join_tbl),
+        columns = cp$columns,
+        columns_truncated = cp$columns_truncated,
+        column_prefix_summary = cp$column_prefix_summary
       ),
       reproducible_r_code = repro,
       source_tool = sprintf("[%s](%s) (\u5957\u4ef6\uff1ahaven, callr, utils)", basename(script_path), script_uri)

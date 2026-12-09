@@ -124,97 +124,173 @@ kit_codebook_curated_overrides <- function() {
 }
 
 kit_codebook_table <- function() {
+  rds_path <- system.file("extdata", "kit_codebook.rds", package = "kitmcp")
+  if (!nzchar(rds_path) && file.exists("inst/extdata/kit_codebook.rds")) {
+    rds_path <- "inst/extdata/kit_codebook.rds"
+  }
+  if (nzchar(rds_path) && file.exists(rds_path)) {
+    mtime <- as.numeric(file.info(rds_path)$mtime)
+    if (!is.null(.kitmcp_env$codebook_cache) &&
+        identical(.kitmcp_env$codebook_mtime, mtime)) {
+      return(.kitmcp_env$codebook_cache)
+    }
+    full <- readRDS(rds_path)
+    .kitmcp_env$codebook_cache <- full
+    .kitmcp_env$codebook_mtime <- mtime
+    return(full)
+  }
+
   if (!is.null(.kitmcp_env$codebook_cache)) {
     return(.kitmcp_env$codebook_cache)
   }
   curated <- kit_codebook_curated_overrides()
   curated$respondent_group <- ifelse(curated$dataset_source == "data3", "childcare_teacher", "parent")
-  curated$item_type <- ""
+  curated$item_type <- "MC"
+  curated$is_curated <- TRUE
+  .kitmcp_env$codebook_cache <- curated
+  curated
+}
 
-  csv_path <- system.file("extdata", "kit_codebook.csv", package = "kitmcp")
-  if (!nzchar(csv_path) && file.exists("inst/extdata/kit_codebook.csv")) {
-    csv_path <- "inst/extdata/kit_codebook.csv"
-  }
-  if (!nzchar(csv_path) || !file.exists(csv_path)) {
-    .kitmcp_env$codebook_cache <- curated
-    return(curated)
+normalize_respondent_arg <- function(x) {
+  if (is.null(x) || !nzchar(trimws(x))) return(NULL)
+  s <- tolower(trimws(as.character(x)))
+  if (grepl("\u5bb6\u9577|\u7236\u6bcd|parent|data1", s)) return("parent")
+  if (grepl("\u8001\u5e2b|\u6559\u5e2b|\u6559\u4fdd|\u4fdd\u6bcd|\u6258\u5b30|\u5e7c\u5152\u5712|teacher|childcare|data3", s)) return("childcare_teacher")
+  if (grepl("\u5152\u7ae5|\u5152\u5c11|\u5b69\u5b50|\u9752\u5c11\u5e74|\u81ea\u9673|child_adolescent|adolescent|child", s)) return("child_adolescent")
+  s
+}
+
+match_wave_tokens <- function(waves_col, wave_query) {
+  q <- trimws(as.character(wave_query))
+  ql <- tolower(q)
+  # Map Chinese age expressions to month number
+  month_num <- NA_integer_
+  if (grepl("^[0-9]+\\s*\u6b72$", q)) {
+    yr <- suppressWarnings(as.integer(gsub("[^0-9]", "", q)))
+    if (is.finite(yr)) month_num <- yr * 12L
+  } else if (grepl("^m?([0-9]+)(m|\u500b\u6708|\u6708)?$", ql)) {
+    month_num <- suppressWarnings(as.integer(gsub("[^0-9]", "", ql)))
   }
 
-  full <- utils::read.csv(csv_path, check.names = FALSE, stringsAsFactors = FALSE, fileEncoding = "UTF-8")
-  idx <- match(curated$var_name, full$var_name)
-  hit <- !is.na(idx)
-  if (any(hit)) {
-    fi <- idx[hit]
-    ci <- which(hit)
-    full$dataset_source[fi] <- curated$dataset_source[ci]
-    full$domain[fi] <- curated$domain[ci]
-    full$subscale_group[fi] <- curated$subscale_group[ci]
-    full$subscale[fi] <- curated$subscale[ci]
-    full$reverse_coded[fi] <- curated$reverse_coded[ci]
-    full$pcm_eligible[fi] <- curated$pcm_eligible[ci]
-    full$trap_warning[fi] <- ifelse(nzchar(curated$trap_warning[ci]), curated$trap_warning[ci], full$trap_warning[fi])
-    full$label_zh[fi] <- ifelse(nzchar(full$label_zh[fi]), paste0(curated$label_zh[ci], " | ", full$label_zh[fi]), curated$label_zh[ci])
-  }
-  miss <- which(!hit)
-  if (length(miss) > 0L) {
-    common_cols <- intersect(names(full), names(curated))
-    full <- rbind(full[, common_cols, drop = FALSE], curated[miss, common_cols, drop = FALSE])
-  }
-  .kitmcp_env$codebook_cache <- full
-  full
+  vapply(waves_col, function(wstr) {
+    if (is.na(wstr) || !nzchar(wstr)) return(FALSE)
+    toks <- trimws(unlist(strsplit(wstr, ",", fixed = TRUE)))
+    toks_l <- tolower(toks)
+    if (!is.na(month_num)) {
+      re_m <- paste0("^(m", month_num, "($|_)|", month_num, "m)")
+      return(any(grepl(re_m, toks_l)))
+    }
+    # Exact or prefix boundary match (never let M3 match M36)
+    any(toks_l == ql | startsWith(toks_l, paste0(ql, "_")))
+  }, logical(1L))
+}
+
+compress_waves_display <- function(waves_vec) {
+  vapply(waves_vec, function(w) {
+    if (is.na(w) || !nzchar(w)) return("")
+    toks <- trimws(unlist(strsplit(w, ",", fixed = TRUE)))
+    toks <- toks[nzchar(toks)]
+    if (length(toks) <= 4L) return(paste(toks, collapse = ","))
+    sprintf("%s..%s (%d\u6ce2)", toks[1L], toks[length(toks)], length(toks))
+  }, character(1L), USE.NAMES = FALSE)
 }
 
 kit_search_codebook <- function(query = "",
                                 domain = NULL,
                                 wave = NULL,
                                 respondent = NULL,
-                                limit = 25L,
+                                limit = 20L,
+                                offset = 0L,
+                                reverse_only = FALSE,
+                                pcm_only = FALSE,
                                 include_label = TRUE,
-                                max_label_chars = 50L) {
+                                max_label_chars = 60L,
+                                compact = TRUE) {
   cb <- kit_codebook_table()
   limit <- max(1L, min(as.integer(limit), 80L))
+  offset <- max(0L, as.integer(offset))
   max_label_chars <- max(10L, min(as.integer(max_label_chars), 120L))
 
-  if (!is.null(respondent) && nzchar(respondent)) {
-    cb <- cb[grepl(respondent, cb$respondent_group, fixed = TRUE) |
-               grepl(tolower(respondent), tolower(cb$respondent_group), fixed = TRUE), , drop = FALSE]
+  resp_norm <- normalize_respondent_arg(respondent)
+  if (!is.null(resp_norm)) {
+    cb <- cb[tolower(cb$respondent_group) == tolower(resp_norm), , drop = FALSE]
   }
-  if (!is.null(domain) && nzchar(domain)) {
-    cb <- cb[grepl(tolower(domain), tolower(cb$domain), fixed = TRUE) |
-               grepl(tolower(domain), tolower(cb$subscale_group), fixed = TRUE) |
-               grepl(tolower(domain), tolower(cb$subscale), fixed = TRUE), , drop = FALSE]
+  if (!is.null(domain) && nzchar(trimws(domain))) {
+    dl <- tolower(trimws(domain))
+    cb <- cb[grepl(dl, tolower(cb$domain), fixed = TRUE) |
+               grepl(dl, tolower(cb$subscale_group), fixed = TRUE) |
+               grepl(dl, tolower(cb$subscale), fixed = TRUE), , drop = FALSE]
   }
-  if (!is.null(wave) && nzchar(wave)) {
-    cb <- cb[grepl(tolower(wave), tolower(cb$waves), fixed = TRUE), , drop = FALSE]
+  if (!is.null(wave) && nzchar(trimws(wave))) {
+    cb <- cb[match_wave_tokens(cb$waves, wave), , drop = FALSE]
   }
-  if (!is.null(query) && nzchar(query)) {
-    terms <- unlist(strsplit(trimws(query), "[[:space:],\u3001\uff0c;\uff1b]+"))
-    terms <- terms[nzchar(terms)]
-    hit <- rep(FALSE, nrow(cb))
-    for (tm in terms) {
+  if (isTRUE(reverse_only)) {
+    cb <- cb[isTRUE_vec(cb$reverse_coded), , drop = FALSE]
+  }
+  if (isTRUE(pcm_only)) {
+    cb <- cb[isTRUE_vec(cb$pcm_eligible), , drop = FALSE]
+  }
+
+  score <- rep(0, nrow(cb))
+  if (nrow(cb) > 0L && !is.null(query) && nzchar(trimws(query))) {
+    # Split by whitespace or Chinese/English separators
+    raw_terms <- unlist(strsplit(trimws(query), "[[:space:],\u3001\uff0c;\uff1b\u8207\u548c\u53ca/]+"))
+    raw_terms <- raw_terms[nzchar(raw_terms)]
+    # Drop pure generic filler tokens if other informative terms exist
+    stop_re <- "^(\u5e6b\u6211|\u67e5\u8a62|\u984c\u76ee|\u554f\u5377|\u6709\u54ea\u4e9b|\u7684|\u5e6b\u6211\u67e5|kit)$"
+    terms <- raw_terms[!grepl(stop_re, tolower(raw_terms))]
+    if (length(terms) == 0L) terms <- raw_terms
+
+    # Build per-term match matrix (n_rows x n_terms)
+    n_cb <- nrow(cb)
+    n_t <- length(terms)
+    mat <- matrix(FALSE, nrow = n_cb, ncol = n_t)
+    exact_boost <- numeric(n_cb)
+    for (ti in seq_len(n_t)) {
+      tm <- terms[ti]
       tm_l <- tolower(tm)
-      hit <- hit |
-        grepl(tm, cb$var_name, fixed = TRUE) |
-        grepl(tm_l, tolower(cb$var_name), fixed = TRUE) |
-        grepl(tm_l, tolower(cb$domain), fixed = TRUE) |
+      in_var <- grepl(tm_l, tolower(cb$var_name), fixed = TRUE)
+      in_grp <- grepl(tm_l, tolower(cb$domain), fixed = TRUE) |
         grepl(tm_l, tolower(cb$subscale_group), fixed = TRUE) |
-        grepl(tm_l, tolower(cb$subscale), fixed = TRUE) |
-        grepl(tm, cb$label_zh, fixed = TRUE) |
-        grepl(tm_l, tolower(cb$trap_warning), fixed = TRUE)
+        grepl(tm_l, tolower(cb$subscale), fixed = TRUE)
+      in_lbl <- grepl(tm, cb$label_zh, fixed = TRUE)
+      in_trap <- grepl(tm_l, tolower(cb$trap_warning), fixed = TRUE)
+      in_rev <- grepl("\u53cd\u5411|reverse", tm_l) & isTRUE_vec(cb$reverse_coded)
+      mat[, ti] <- in_var | in_grp | in_lbl | in_trap | in_rev
+      exact_boost <- exact_boost + (2 * as.numeric(in_var) + 1.5 * as.numeric(in_grp))
     }
-    cb <- cb[hit, , drop = FALSE]
+    term_hits <- rowSums(mat)
+    # AND-first when multiple terms; fall back to OR if AND returns 0
+    if (n_t > 1L && any(term_hits == n_t)) {
+      keep <- term_hits == n_t
+    } else {
+      keep <- term_hits > 0L
+    }
+    is_cur <- if ("is_curated" %in% names(cb)) isTRUE_vec(cb$is_curated) else rep(FALSE, n_cb)
+    has_trap <- nzchar(cb$trap_warning)
+    score <- term_hits * 10 + exact_boost + ifelse(is_cur, 5, 0) + ifelse(has_trap, 3, 0)
+    cb <- cb[keep, , drop = FALSE]
+    score <- score[keep]
+    if (nrow(cb) > 1L) {
+      ord <- order(-score, cb$var_name)
+      cb <- cb[ord, , drop = FALSE]
+    }
+  } else if (nrow(cb) > 1L) {
+    is_cur <- if ("is_curated" %in% names(cb)) isTRUE_vec(cb$is_curated) else rep(FALSE, nrow(cb))
+    ord <- order(-as.numeric(is_cur), -as.numeric(nzchar(cb$trap_warning)), cb$var_name)
+    cb <- cb[ord, , drop = FALSE]
   }
 
   n_matched <- nrow(cb)
   warns <- character(0)
   if (n_matched == 0L) {
-    warns <- c(warns, "No matching items found. Try broader Chinese/English keywords or remove respondent/wave filters.")
+    warns <- c(warns, "No matching items found (\u67e5\u7121\u7b26\u5408\u984c\u76ee\uff1b\u5efa\u8b70\u6539\u7528 1-2 \u500b\u7c21\u77ed\u95dc\u9375\u8a5e\u6216\u653e\u5bec respondent/wave \u7be9\u9078\u689d\u4ef6).")
   }
 
   matched_summary <- if (n_matched > 0L) {
-    grp_key <- paste0(cb$respondent_group, " | ", cb$subscale_group)
+    grp_key <- paste0(cb$respondent_group, " | ", ifelse(nzchar(cb$subscale_group), cb$subscale_group, "(ungrouped)"))
     tb <- sort(table(grp_key), decreasing = TRUE)
-    top_tb <- utils::head(tb, 15L)
+    top_tb <- utils::head(tb, 12L)
     data.frame(
       group = names(top_tb),
       n_items = as.integer(top_tb),
@@ -224,111 +300,173 @@ kit_search_codebook <- function(query = "",
     data.frame(group = character(0), n_items = integer(0), stringsAsFactors = FALSE)
   }
 
-  truncated <- n_matched > limit
-  if (truncated) {
-    warns <- c(warns, sprintf(
-      "Matched %d items; returning first %d to save tokens. Narrow by domain, wave, or respondent ('parent', 'childcare_teacher', 'child_adolescent'), or increase limit (max 80).",
-      n_matched, limit
-    ))
-    cb_out <- cb[seq_len(limit), , drop = FALSE]
+  start_idx <- offset + 1L
+  if (n_matched == 0L || start_idx > n_matched) {
+    cb_out <- cb[0, , drop = FALSE]
+    truncated <- FALSE
   } else {
-    cb_out <- cb
+    end_idx <- min(n_matched, offset + limit)
+    cb_out <- cb[start_idx:end_idx, , drop = FALSE]
+    truncated <- end_idx < n_matched
+    if (truncated) {
+      warns <- c(warns, sprintf(
+        "Matched %d items; showing %d-%d to save tokens. Use offset = %d for next page, or narrow by domain/wave/respondent (\u5171\u547d\u4e2d %d \u984c\uff0c\u76ee\u524d\u986f\u793a\u7b2c %d-%d \u984c).",
+        n_matched, start_idx, end_idx, end_idx, n_matched, start_idx, end_idx
+      ))
+    }
   }
 
-  if (isTRUE(include_label) && nrow(cb_out) > 0L) {
-    lbl <- as.character(cb_out$label_zh)
-    long_idx <- !is.na(lbl) & nchar(lbl) > max_label_chars
-    lbl[long_idx] <- paste0(substr(lbl[long_idx], 1L, max_label_chars), "...")
-    cb_out$label_zh <- lbl
-  } else if (!isTRUE(include_label) && nrow(cb_out) > 0L) {
-    cb_out$label_zh <- NULL
+  if (nrow(cb_out) > 0L) {
+    cb_out$waves <- compress_waves_display(cb_out$waves)
+    if (isTRUE(include_label)) {
+      lbl <- as.character(cb_out$label_zh)
+      long_idx <- !is.na(lbl) & nchar(lbl) > max_label_chars
+      lbl[long_idx] <- paste0(substr(lbl[long_idx], 1L, max_label_chars), "...")
+      cb_out$label_zh <- lbl
+    } else {
+      cb_out$label_zh <- NULL
+    }
   }
 
-  tbl_cols <- intersect(c("var_name", "respondent_group", "subscale_group", "waves", "reverse_coded", "label_zh", "trap_warning"), names(cb_out))
+  tbl_cols <- intersect(c("var_name", "respondent_group", "subscale_group", "waves", "reverse_coded", "pcm_eligible", "label_zh", "trap_warning"), names(cb_out))
+  items_out <- if (isTRUE(compact)) {
+    keep_cols <- intersect(c("var_name", "respondent_group", "dataset_source", "subscale_group", "waves", "reverse_coded", "pcm_eligible", "trap_warning"), names(cb_out))
+    cb_out[, keep_cols, drop = FALSE]
+  } else {
+    cb_out
+  }
+
   kit_result(
     status = if (n_matched == 0L) "warning" else "ok",
     data = list(
       n_matched = n_matched,
       n_returned = nrow(cb_out),
+      offset = offset,
       truncated = truncated,
+      default_missing_codes = "7777,8888,9995,9996,9999",
       matched_summary = matched_summary,
       summary_table_md = format_md_table(cb_out[, tbl_cols, drop = FALSE]),
-      items = cb_out
+      items = items_out
     ),
     warnings = warns,
     source_tool = "kitmcp::kit_search_codebook (\u5957\u4ef6\uff1abase; kitItmBank)"
   )
 }
 
-kit_validate_item_selection <- function(items, dataset_source = "data1", allow_custom_items = TRUE) {
+isTRUE_vec <- function(x) {
+  !is.na(x) & as.logical(x)
+}
+
+kit_validate_item_selection <- function(items,
+                                        dataset_source = "auto",
+                                        allow_custom_items = TRUE,
+                                        already_reverse_coded = FALSE) {
   cb <- kit_codebook_table()
   matched <- cb[tolower(cb$var_name) %in% tolower(items), , drop = FALSE]
+  # Deduplicate by var_name preferring requested dataset_source if specified
+  if (nrow(matched) > 0L && any(duplicated(tolower(matched$var_name)))) {
+    if (!is.null(dataset_source) && nzchar(dataset_source) && !identical(dataset_source, "auto")) {
+      ord <- order(matched$dataset_source != dataset_source)
+      matched <- matched[ord, , drop = FALSE]
+    }
+    matched <- matched[!duplicated(tolower(matched$var_name)), , drop = FALSE]
+  }
   unmatched <- items[!(tolower(items) %in% tolower(cb$var_name))]
 
   blocked <- character(0)
   warns <- character(0)
 
   if (length(unmatched) > 0L && nrow(matched) > 0L) {
-    warns <- c(warns, sprintf("Mixed known codebook items with %d unindexed item(s) (%s); verify unidimensionality manually.", length(unmatched), paste(utils::head(unmatched, 5L), collapse = ", ")))
+    warns <- c(warns, sprintf(
+      "Mixed known codebook items with %d unindexed item(s) (%s); verify unidimensionality manually (\u6df7\u5408\u5df2\u5efa\u6a94\u8207\u672a\u5efa\u6a94\u984c\u76ee\uff0c\u8acb\u4eba\u5de5\u78ba\u8a8d\u55ae\u7dad\u5ea6).",
+      length(unmatched), paste(utils::head(unmatched, 5L), collapse = ", ")
+    ))
   }
   if (length(unmatched) > 0L && !isTRUE(allow_custom_items)) {
-    blocked <- c(blocked, sprintf("Unregistered items not in KIT codebook: %s", paste(unmatched, collapse = ", ")))
+    blocked <- c(blocked, sprintf(
+      "Unregistered items not in KIT codebook: %s (\u4ee5\u4e0b\u984c\u76ee\u4e0d\u5728 KIT \u984c\u5eab\u4e2d).",
+      paste(unmatched, collapse = ", ")
+    ))
   }
 
-  bad_src <- matched[matched$dataset_source != dataset_source, , drop = FALSE]
-  if (nrow(bad_src) > 0) {
-    blocked <- c(
-      blocked,
-      sprintf(
-        "Incompatible dataset_source items detected: %s (from %s, not %s).",
-        paste(bad_src$var_name, collapse = ", "),
-        paste(unique(bad_src$dataset_source), collapse = ", "),
-        dataset_source
-      )
-    )
+  # dataset_source check: "auto" allows any single source, blocks cross-source mixing
+  bad_src <- matched[0, , drop = FALSE]
+  if (nrow(matched) > 0L) {
+    if (is.null(dataset_source) || !nzchar(dataset_source) || identical(dataset_source, "auto")) {
+      uniq_src <- unique(matched$dataset_source)
+      if (length(uniq_src) > 1L) {
+        bad_src <- matched
+        blocked <- c(blocked, sprintf(
+          "Cross-source item mixing detected (%s). Never mix items from different respondent files (\u7981\u6b62\u6df7\u7b97\u4e0d\u540c\u586b\u7b54\u8005\u4f86\u6e90\u984c\u76ee\uff0c\u8acb\u5206\u958b\u8a08\u5206).",
+          paste(uniq_src, collapse = " + ")
+        ))
+      }
+    } else {
+      bad_src <- matched[matched$dataset_source != dataset_source, , drop = FALSE]
+      if (nrow(bad_src) > 0L) {
+        blocked <- c(blocked, sprintf(
+          "Incompatible dataset_source items detected: %s (from %s, not %s) (\u984c\u76ee\u4f86\u6e90\u8207\u6307\u5b9a dataset_source \u4e0d\u7b26).",
+          paste(bad_src$var_name, collapse = ", "),
+          paste(unique(bad_src$dataset_source), collapse = ", "),
+          dataset_source
+        ))
+      }
+    }
   }
 
-  ineligible <- matched[!matched$pcm_eligible, , drop = FALSE]
-  if (nrow(ineligible) > 0) {
-    blocked <- c(
-      blocked,
-      sprintf(
-        "Non-PCM-eligible / prohibited items detected: %s. %s",
-        paste(ineligible$var_name, collapse = ", "),
-        paste(unique(ineligible$trap_warning[nzchar(ineligible$trap_warning)]), collapse = " ")
-      )
-    )
+  ineligible <- matched[!isTRUE_vec(matched$pcm_eligible), , drop = FALSE]
+  if (nrow(ineligible) > 0L) {
+    blocked <- c(blocked, sprintf(
+      "Non-PCM-eligible / prohibited items detected: %s. %s (\u975e PCM \u53ef\u8a08\u5206\u984c\u6216\u9677\u9631\u984c\uff0c\u5df2\u963b\u64cb\uff1b\u8acb\u79fb\u9664\u5f8c\u518d\u8a08\u5206).",
+      paste(ineligible$var_name, collapse = ", "),
+      paste(unique(ineligible$trap_warning[nzchar(ineligible$trap_warning)]), collapse = " ")
+    ))
   }
 
-  groups <- unique(matched$subscale_group)
-  if (length(groups) > 1L) {
-    blocked <- c(
-      blocked,
-      sprintf(
-        "Cross-construct / incompatible subscale_group pollution detected (%s). Separate subscale groups before running unidimensional PCM.",
-        paste(groups, collapse = " + ")
-      )
-    )
+  non_empty_groups <- unique(matched$subscale_group[nzchar(matched$subscale_group)])
+  has_empty_grp <- any(!nzchar(matched$subscale_group))
+  if (length(non_empty_groups) > 1L) {
+    blocked <- c(blocked, sprintf(
+      "Cross-construct / incompatible subscale_group pollution detected (%s). Separate subscale groups before running unidimensional PCM (\u5075\u6e2c\u5230\u8de8\u69cb\u5ff5\u6df7\u7b97\uff0c\u8acb\u5c07\u4e0d\u540c\u6b21\u91cf\u8868\u5206\u958b\u8a08\u5206).",
+      paste(non_empty_groups, collapse = " + ")
+    ))
+  } else if (has_empty_grp && nrow(matched) > 1L) {
+    warns <- c(warns, "Selected items include ungrouped codebook entries; unidimensionality cannot be auto-verified (\u6240\u9078\u984c\u76ee\u542b\u672a\u5206\u7d44\u984c\uff0c\u8acb\u4f9d KIT \u7de8\u78bc\u7c3f\u4eba\u5de5\u78ba\u8a8d\u55ae\u7dad\u5ea6).")
   }
 
-  if (length(blocked) > 0) {
+  rev_items <- matched$var_name[isTRUE_vec(matched$reverse_coded)]
+  if (length(rev_items) > 0L && !isTRUE(already_reverse_coded)) {
+    blocked <- c(blocked, sprintf(
+      "Reverse-coded item(s) detected: %s. Reverse-score these items first, then re-run with already_reverse_coded = TRUE (\u5075\u6e2c\u5230\u53cd\u5411\u984c\uff0c\u8acb\u5148\u5b8c\u6210\u53cd\u5411\u8a08\u5206\u5f8c\u518d\u5e36\u5165 already_reverse_coded = TRUE).",
+      paste(rev_items, collapse = ", ")
+    ))
+  }
+
+  if (length(blocked) > 0L) {
     return(kit_result(
       status = "blocked",
-      data = list(violating_items = I(unique(c(bad_src$var_name, ineligible$var_name)))),
+      data = list(
+        violating_items = I(unique(c(bad_src$var_name, ineligible$var_name, rev_items))),
+        reverse_items = I(rev_items)
+      ),
       blocked_reasons = blocked,
       source_tool = "kitmcp::kit_validate_item_selection (\u5957\u4ef6\uff1abase)"
     ))
   }
 
   trap_msgs <- unique(matched$trap_warning[nzchar(matched$trap_warning)])
-  if (length(trap_msgs) > 0) {
+  if (length(trap_msgs) > 0L) {
     warns <- c(warns, trap_msgs)
   }
 
   kit_result(
-    status = if (length(warns) > 0) "warning" else "ok",
-    data = list(n_items = length(items), subscale_groups = I(groups)),
+    status = if (length(warns) > 0L) "warning" else "ok",
+    data = list(
+      n_items = length(items),
+      subscale_groups = I(non_empty_groups),
+      reverse_items = I(rev_items)
+    ),
     warnings = warns,
-    source_tool = "kitmcp::kit_validate_item_selection"
+    source_tool = "kitmcp::kit_validate_item_selection (\u5957\u4ef6\uff1abase)"
   )
 }

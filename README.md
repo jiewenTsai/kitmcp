@@ -1,20 +1,22 @@
 # kitmcp
 
-> **Experimental**: `kitmcp` is currently in active experimental development (`0.1.x`). Core calibration/scoring uses `kits`, and guardrails/interfaces may evolve across workshop iterations.
+> **Experimental**: `kitmcp` is currently in active experimental development (`0.3.x`). Core calibration/scoring uses `kits`, and guardrails/interfaces may evolve across workshop iterations.
 
 English | [繁體中文](README.zh-TW.md)
 
-`kitmcp` is the local, privacy-preserving **Model Context Protocol (MCP)** server for the **KIT (Kids in Taiwan)** research ecosystem (`kitverse`). It exposes `kits` and longitudinal data/SEM workflows as 7 guardrailed local tools so AI assistants (Claude Desktop, Antigravity, Claude Code, Gemini CLI, Codex, Cursor) can assist with codebook lookup, directory inspection, file conversion, multi-wave joins, PCM/WLE scoring, `lavaan` syntax generation, and aggregate plotting **without reading participant rows or uploading restricted data to the cloud**.
+`kitmcp` is the local, privacy-preserving **Model Context Protocol (MCP)** server for the **KIT (Kids in Taiwan)** research ecosystem (`kitverse`). It exposes `kits` and longitudinal data/SEM workflows as 9 guardrailed local tools so AI assistants (Claude Desktop, Antigravity, Claude Code, Gemini CLI, Codex, Cursor) can assist with full 2,603-item codebook lookup, directory inspection, file conversion, multi-wave joins, PCM/WLE scoring, item drift/DIF checks, `lavaan` syntax generation, and aggregate plotting **without reading participant rows or uploading restricted data to the cloud**.
 
-## 7 MCP Tools
+## 9 MCP Tools
 
-- `kit_search_codebook`: Search the built-in structured KIT codebook (Chinese & English keywords) with subscale boundaries and trap warnings.
-- `kit_inspect_dir`: Safely inspect local `.sav` / `.csv` directory metadata inside the approved workspace (file names, columns, row counts only — never returns participant IDs or rows).
-- `kit_convert_file`: Convert `.sav` / `.csv` with KIT missing-code recoding (`7777`, `8888`, `9995`, `9996`, `9999`) and range auditing; returns an opaque `artifact_id`.
-- `kit_join_prepare`: Merge or stack multi-wave KIT files with duplicate-ID blocking and full-sample `full` join default.
-- `kit_score_wle`: Run pure `kits` Rasch PCM/WLE calibration and scoring (`kits::kits_item()`, `kits::kits_subj()`) with construct-pollution blocking, BFS wave-connectivity check, per-wave `n >= 10` privacy gate, and diagnostic flags.
+- `kit_search_codebook`: Search the built-in 2,603-item KIT codebook (`parent`, `childcare_teacher`, `child_adolescent`; Chinese/English aliases & wave boundary matching) with token-safe `offset`/`limit` pagination, subscale boundaries, and trap warnings.
+- `kit_inspect_dir`: Safely inspect local `.sav` / `.csv` directory metadata inside the approved workspace (fast schema/sample scan by default, column preview truncation, never returns participant IDs or rows).
+- `kit_convert_file`: Convert `.sav` / `.csv` with KIT missing-code recoding (`7777`, `8888`, `9995`, `9996`, `9999`), UTF-8 BOM safe handling, and range auditing; returns an opaque `artifact_id`.
+- `kit_join_prepare`: Merge or stack multi-wave KIT files with duplicate-ID and duplicate-wave blocking and full-sample `full` join default.
+- `kit_score_wle`: Run pure `kits` Rasch PCM/WLE calibration and scoring (`kits::kits_item()`, `kits::kits_subj()`) with construct-pollution blocking, reverse-item guard, BFS wave-connectivity check, per-wave `n >= 10` privacy gate, and diagnostic flags.
+- `kit_check_drift`: Check cross-wave item drift via `kits::kits_drift()` with privacy-safe summary table and reproducible R code.
+- `kit_check_dif`: Check group Differential Item Functioning (DIF) via `kits::kits_dif()` with `n >= 10` per-group privacy gate.
 - `kit_sem_syntax`: Generate guardrailed `lavaan` longitudinal syntax (`lgm`, `lbm`, `riclpm`) with Single-Indicator (SI) reliability correction.
-- `kit_plot`: Render privacy-safe aggregate PNG plots (`trajectory`, `ability_dist`, `item_fit`) from `score_artifact_id` (clean figures without text overlays).
+- `kit_plot`: Render privacy-safe aggregate PNG plots (`trajectory`, `ability_dist`, `item_fit`, `item_map` via `kits` `autoplot`) from `score_artifact_id`.
 
 ---
 
@@ -134,5 +136,5 @@ Default `claude_desktop` config locations:
 ### Recommended AI Client Rule (`CLAUDE.md` / `GEMINI.md` / Project Instructions)
 
 ```markdown
-After calling any `kitmcp` tool, structure your reply in 4 sections: (1) summary metrics without raw participant IDs or rows, (2) any `warnings` or `blocked_reasons`, (3) `reproducible_r_code` or `lavaan_syntax` if returned, and (4) the exact `provenance_footer` verbatim on the last line without omitting or altering it.
+After calling any `kitmcp` tool, structure your reply in 4 sections: (1) present numerical metrics and multi-wave/multi-file/multi-item summaries as a **Markdown table** (not bullet lists, and never raw participant IDs or rows; reuse `summary_table_md` if returned), (2) any `warnings` or `blocked_reasons`, (3) `reproducible_r_code` or `lavaan_syntax` if returned, and (4) the exact `provenance_footer` verbatim on the last line without omitting or altering it.
 ```

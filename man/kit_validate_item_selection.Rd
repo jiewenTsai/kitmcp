@@ -1,17 +1,23 @@
 \name{kit_validate_item_selection}
 \alias{kit_validate_item_selection}
-\title{kit_validate_item_selection}
+\title{Validate Selected KIT Items Against Psychometric Guardrails}
 \usage{
-kit_validate_item_selection(items, dataset_source = "data1", allow_custom_items = TRUE)
+kit_validate_item_selection(
+  items,
+  dataset_source = "auto",
+  allow_custom_items = TRUE,
+  already_reverse_coded = FALSE
+)
 }
 \arguments{
-  \item{items}{Parameter \code{items}.}
-  \item{dataset_source}{Parameter \code{dataset_source}.}
-  \item{allow_custom_items}{Parameter \code{allow_custom_items}.}
-}
-\description{
-Part of the \pkg{kitmcp} local MCP server and setup utilities.
+\item{items}{Character vector of item names.}
+\item{dataset_source}{Expected dataset source, or "auto" (default) to allow any single source while blocking cross-source mixing.}
+\item{allow_custom_items}{If TRUE, allow unindexed items with a warning.}
+\item{already_reverse_coded}{If TRUE, allow reverse-coded items after the user has reversed them.}
 }
 \value{
-A structured list or character string.
+A guardrailed kitmcp result list with status ok, warning, or blocked.
+}
+\description{
+Validates item selections for construct pollution, cross-source mixing, PCM eligibility, and reverse-coded items.
 }

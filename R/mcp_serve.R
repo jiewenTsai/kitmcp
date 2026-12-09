@@ -1,35 +1,40 @@
-# MCP stdio server (7 tools) + cross-platform Win/Mac/Ubuntu config & doctor
+# MCP stdio server (9 tools) + cross-platform Win/Mac/Ubuntu config & doctor
 
 kit_mcp_tool_specs <- function() {
-  footer_rule <- " Output structure: (1) concise summary metrics as a Markdown table (not bullet lists) without raw IDs/rows, (2) warnings or blocked_reasons if any, (3) reproducible_r_code or lavaan_syntax if returned, (4) verbatim provenance_footer on the last line."
   list(
     list(
       name = "kit_search_codebook",
-      description = paste0("Search full 2,603-item KIT codebook (parent, childcare_teacher, child_adolescent; Chinese & English keywords + item labels) with token-safe pagination (default limit=25), subscale boundaries, and trap warnings.", footer_rule),
+      description = "Search full 2,603-item KIT codebook (parent/\u5bb6\u9577, childcare_teacher/\u6559\u4fdd\u8001\u5e2b, child_adolescent/\u5152\u5c11) with AND-first Chinese/English search, wave token matching, offset pagination (default limit=20), subscale boundaries, and trap warnings.",
       inputSchema = list(
         type = "object",
         properties = list(
-          query = list(type = "string"),
-          domain = list(type = "string"),
-          wave = list(type = "string"),
-          respondent = list(type = "string", enum = list("parent", "childcare_teacher", "child_adolescent")),
-          limit = list(type = "integer"),
-          include_label = list(type = "boolean")
+          query = list(type = "string", description = "1-3 short Chinese/English keywords (e.g. '\u8a9e\u8a00', '\u60c5\u7dd2\u8abf\u7bc0', '\u53cd\u5411'); avoid full sentences."),
+          domain = list(type = "string", description = "Optional domain or subscale filter."),
+          wave = list(type = "string", description = "Optional wave filter (e.g. 'M24', '24M', '3\u6b72', 'M36')."),
+          respondent = list(type = "string", description = "Optional respondent filter: parent (\u5bb6\u9577), childcare_teacher (\u8001\u5e2b/\u6559\u4fdd), or child_adolescent (\u5152\u7ae5/\u5152\u5c11)."),
+          limit = list(type = "integer", description = "Max items returned per page (default 20, max 80)."),
+          offset = list(type = "integer", description = "Pagination offset (default 0)."),
+          reverse_only = list(type = "boolean", description = "Return only reverse-coded items."),
+          pcm_only = list(type = "boolean", description = "Return only PCM-eligible items."),
+          include_label = list(type = "boolean", description = "Include truncated item labels (default TRUE).")
         )
       )
     ),
     list(
       name = "kit_inspect_dir",
-      description = paste0("Safely inspect local .sav/.csv directory metadata without returning any participant IDs or rows.", footer_rule),
+      description = "Safely inspect local .sav/.csv directory metadata without returning any participant IDs or rows.",
       inputSchema = list(
         type = "object",
-        properties = list(path = list(type = "string")),
+        properties = list(
+          path = list(type = "string"),
+          deep_scan = list(type = "boolean", description = "If TRUE, read full files for exact missing counts (default FALSE for fast schema/sample scan).")
+        ),
         required = list("path")
       )
     ),
     list(
       name = "kit_convert_file",
-      description = paste0("Convert .sav/.csv with KIT missing-code recoding and range audit; returns opaque artifact_id.", footer_rule),
+      description = "Convert .sav/.csv with KIT missing-code recoding and range audit; returns opaque artifact_id.",
       inputSchema = list(
         type = "object",
         properties = list(
@@ -45,7 +50,7 @@ kit_mcp_tool_specs <- function() {
     ),
     list(
       name = "kit_join_prepare",
-      description = paste0("Merge or stack multi-wave KIT files with duplicate-ID blocking and full-sample default; returns opaque artifact_id.", footer_rule),
+      description = "Merge or stack multi-wave KIT files with duplicate-ID blocking and full-sample default; returns opaque artifact_id.",
       inputSchema = list(
         type = "object",
         properties = list(
@@ -63,7 +68,7 @@ kit_mcp_tool_specs <- function() {
     ),
     list(
       name = "kit_score_wle",
-      description = paste0("Run pure kits PCM/WLE scoring with construct-pollution blocking, BFS connectivity, and diagnostic flags.", footer_rule),
+      description = "Run pure kits PCM/WLE scoring with construct-pollution blocking, reverse-item guard, BFS connectivity, and diagnostic flags.",
       inputSchema = list(
         type = "object",
         properties = list(
@@ -71,7 +76,8 @@ kit_mcp_tool_specs <- function() {
           id_col = list(type = "string"),
           wave_col = list(type = "string"),
           items = list(type = "array", items = list(type = "string")),
-          dataset_source = list(type = "string"),
+          dataset_source = list(type = "string", description = "Default 'auto' (allows any single source, blocks cross-source mixing)."),
+          already_reverse_coded = list(type = "boolean", description = "Set TRUE only after reverse-coded items have been reversed."),
           out_dir = list(type = "string")
         ),
         required = list("artifact_id_or_path", "items")
@@ -79,7 +85,7 @@ kit_mcp_tool_specs <- function() {
     ),
     list(
       name = "kit_sem_syntax",
-      description = paste0("Generate guardrailed lavaan/JASP syntax for LGM, Latent Basis LBM, or RI-CLPM with SI correction.", footer_rule),
+      description = "Generate guardrailed lavaan/JASP syntax for LGM, Latent Basis LBM, or RI-CLPM with SI correction.",
       inputSchema = list(
         type = "object",
         properties = list(
@@ -94,23 +100,60 @@ kit_mcp_tool_specs <- function() {
           error_vars_y = list(type = "array", items = list(type = "number")),
           rel_x = list(type = "array", items = list(type = "number")),
           rel_y = list(type = "array", items = list(type = "number")),
-          si = list(type = "boolean")
+          si = list(type = "boolean"),
+          out_dir = list(type = "string")
         ),
         required = list("model")
       )
     ),
     list(
       name = "kit_plot",
-      description = paste0("Render privacy-safe aggregate PNG plots (trajectory, ability_dist, item_fit) from score_artifact_id.", footer_rule),
+      description = "Render privacy-safe aggregate PNG plots (trajectory, ability_dist, item_fit, item_map) from score_artifact_id.",
       inputSchema = list(
         type = "object",
         properties = list(
-          kind = list(type = "string", enum = list("trajectory", "ability_dist", "item_fit")),
+          kind = list(type = "string", enum = list("trajectory", "ability_dist", "item_fit", "item_map")),
           score_artifact_id = list(type = "string"),
           title = list(type = "string"),
           out_dir = list(type = "string")
         ),
         required = list("kind", "score_artifact_id")
+      )
+    ),
+    list(
+      name = "kit_check_drift",
+      description = "Check cross-wave item drift using kits::kits_drift() with privacy-safe summary table and reproducible R code.",
+      inputSchema = list(
+        type = "object",
+        properties = list(
+          artifact_id_or_path = list(type = "string"),
+          items = list(type = "array", items = list(type = "string")),
+          wave_col = list(type = "string"),
+          ref_wave = list(type = "string"),
+          target_wave = list(type = "string"),
+          cut = list(type = "number"),
+          min_n = list(type = "integer"),
+          already_reverse_coded = list(type = "boolean"),
+          out_dir = list(type = "string")
+        ),
+        required = list("artifact_id_or_path", "items")
+      )
+    ),
+    list(
+      name = "kit_check_dif",
+      description = "Check group Differential Item Functioning (DIF) using kits::kits_dif() with n >= 10 per-group privacy gate.",
+      inputSchema = list(
+        type = "object",
+        properties = list(
+          artifact_id_or_path = list(type = "string"),
+          items = list(type = "array", items = list(type = "string")),
+          group_col = list(type = "string"),
+          wave_col = list(type = "string"),
+          wave = list(type = "string"),
+          already_reverse_coded = list(type = "boolean"),
+          out_dir = list(type = "string")
+        ),
+        required = list("artifact_id_or_path", "items", "group_col")
       )
     )
   )
@@ -124,12 +167,18 @@ kit_mcp_dispatch <- function(tool_name, args) {
       domain = args$domain,
       wave = args$wave,
       respondent = args$respondent,
-      limit = if (!is.null(args$limit)) as.integer(args$limit) else 25L,
+      limit = if (!is.null(args$limit)) as.integer(args$limit) else 20L,
+      offset = if (!is.null(args$offset)) as.integer(args$offset) else 0L,
+      reverse_only = isTRUE(args$reverse_only),
+      pcm_only = isTRUE(args$pcm_only),
       include_label = if (!is.null(args$include_label)) isTRUE(args$include_label) else TRUE
     ))
   }
   if (tool_name == "kit_inspect_dir") {
-    return(kit_inspect_dir(path = args$path))
+    return(kit_inspect_dir(
+      path = args$path,
+      deep_scan = isTRUE(args$deep_scan)
+    ))
   }
   if (tool_name == "kit_convert_file") {
     return(kit_convert_file(
@@ -159,7 +208,8 @@ kit_mcp_dispatch <- function(tool_name, args) {
       id_col = if (!is.null(args$id_col)) args$id_col else "id",
       wave_col = if (!is.null(args$wave_col)) args$wave_col else "wave",
       items = unlist(args$items),
-      dataset_source = if (!is.null(args$dataset_source)) args$dataset_source else "data1",
+      dataset_source = if (!is.null(args$dataset_source)) args$dataset_source else "auto",
+      already_reverse_coded = isTRUE(args$already_reverse_coded),
       out_dir = args$out_dir
     ))
   }
@@ -176,7 +226,8 @@ kit_mcp_dispatch <- function(tool_name, args) {
       error_vars_y = if (!is.null(args$error_vars_y)) as.numeric(unlist(args$error_vars_y)) else NULL,
       rel_x = if (!is.null(args$rel_x)) as.numeric(unlist(args$rel_x)) else NULL,
       rel_y = if (!is.null(args$rel_y)) as.numeric(unlist(args$rel_y)) else NULL,
-      si = if (!is.null(args$si)) isTRUE(args$si) else TRUE
+      si = if (!is.null(args$si)) isTRUE(args$si) else TRUE,
+      out_dir = args$out_dir
     ))
   }
   if (tool_name == "kit_plot") {
@@ -187,27 +238,58 @@ kit_mcp_dispatch <- function(tool_name, args) {
       out_dir = args$out_dir
     ))
   }
+  if (tool_name == "kit_check_drift") {
+    return(kit_check_drift(
+      artifact_id_or_path = args$artifact_id_or_path,
+      items = unlist(args$items),
+      wave_col = if (!is.null(args$wave_col)) args$wave_col else "wave",
+      ref_wave = args$ref_wave,
+      target_wave = args$target_wave,
+      cut = if (!is.null(args$cut)) as.numeric(args$cut) else 2,
+      min_n = if (!is.null(args$min_n)) as.integer(args$min_n) else 30L,
+      already_reverse_coded = isTRUE(args$already_reverse_coded),
+      out_dir = args$out_dir
+    ))
+  }
+  if (tool_name == "kit_check_dif") {
+    return(kit_check_dif(
+      artifact_id_or_path = args$artifact_id_or_path,
+      items = unlist(args$items),
+      group_col = args$group_col,
+      wave_col = if (!is.null(args$wave_col)) args$wave_col else "wave",
+      wave = args$wave,
+      already_reverse_coded = isTRUE(args$already_reverse_coded),
+      out_dir = args$out_dir
+    ))
+  }
   kit_result(status = "blocked", blocked_reasons = paste("Unknown tool:", tool_name), source_tool = "kitmcp::mcp_serve")
 }
 
 kit_mcp_serve_builtin <- function() {
   con_in <- file("stdin", open = "rb")
-  on.exit(close(con_in), add = TRUE)
+  on.exit(try(close(con_in), silent = TRUE), add = TRUE)
 
   send_json <- function(obj) {
     txt <- enc2utf8(as.character(jsonlite::toJSON(obj, auto_unbox = TRUE, null = "null")))
-    cat(txt, "\n", sep = "", file = stdout())
+    writeLines(txt, con = stdout(), useBytes = TRUE)
     flush(stdout())
   }
 
   repeat {
-    line <- readLines(con_in, n = 1L, warn = FALSE)
+    line <- readLines(con_in, n = 1L, warn = FALSE, encoding = "UTF-8")
     if (length(line) == 0L) break
     line <- trimws(line)
     if (!nzchar(line)) next
 
     req <- tryCatch(jsonlite::fromJSON(line, simplifyVector = FALSE), error = function(e) NULL)
-    if (is.null(req)) next
+    if (is.null(req)) {
+      send_json(list(
+        jsonrpc = "2.0",
+        id = NULL,
+        error = list(code = -32700L, message = "Parse error")
+      ))
+      next
+    }
 
     id <- req$id
     method <- req$method
@@ -279,29 +361,32 @@ kit_mcp_serve <- function(engine = c("auto", "mcptools", "builtin")) {
     (engine == "auto" && requireNamespace("mcptools", quietly = TRUE) && requireNamespace("ellmer", quietly = TRUE))
 
   if (use_posit) {
-    footer_rule <- " Output structure: (1) concise summary metrics as a Markdown table (not bullet lists) without raw IDs/rows, (2) warnings or blocked_reasons if any, (3) reproducible_r_code or lavaan_syntax if returned, (4) verbatim provenance_footer on the last line."
     safe_wrap <- function(fn) {
       function(...) tryCatch(fn(...), error = function(e) sanitize_error(e))
     }
     tools <- list(
       ellmer::tool(
         safe_wrap(kit_search_codebook),
-        paste0("Search full 2,603-item KIT codebook (parent, childcare_teacher, child_adolescent) with token-safe pagination, subscale boundaries, and trap warnings.", footer_rule),
-        query = ellmer::type_string("Keyword to search", required = FALSE),
+        "Search full 2,603-item KIT codebook (parent, childcare_teacher, child_adolescent) with AND-first search, wave matching, offset pagination, and trap warnings.",
+        query = ellmer::type_string("1-3 short Chinese/English keywords", required = FALSE),
         domain = ellmer::type_string("Optional domain/subscale filter", required = FALSE),
-        wave = ellmer::type_string("Optional wave filter", required = FALSE),
-        respondent = ellmer::type_string("Optional respondent filter: parent, childcare_teacher, or child_adolescent", required = FALSE),
-        limit = ellmer::type_integer("Max items returned (default 25, max 80)", required = FALSE),
+        wave = ellmer::type_string("Optional wave filter (e.g. M24, 24M, M36)", required = FALSE),
+        respondent = ellmer::type_string("Optional respondent filter: parent, childcare_teacher, or child_adolescent (Chinese aliases supported)", required = FALSE),
+        limit = ellmer::type_integer("Max items returned (default 20, max 80)", required = FALSE),
+        offset = ellmer::type_integer("Pagination offset (default 0)", required = FALSE),
+        reverse_only = ellmer::type_boolean("Return only reverse-coded items", required = FALSE),
+        pcm_only = ellmer::type_boolean("Return only PCM-eligible items", required = FALSE),
         include_label = ellmer::type_boolean("Include truncated item labels (default TRUE)", required = FALSE)
       ),
       ellmer::tool(
         safe_wrap(kit_inspect_dir),
-        paste0("Safely inspect local .sav/.csv directory metadata without returning any participant IDs or rows.", footer_rule),
-        path = ellmer::type_string("Local directory path")
+        "Safely inspect local .sav/.csv directory metadata without returning any participant IDs or rows.",
+        path = ellmer::type_string("Local directory path"),
+        deep_scan = ellmer::type_boolean("Full-file missing scan (default FALSE)", required = FALSE)
       ),
       ellmer::tool(
         safe_wrap(kit_convert_file),
-        paste0("Convert .sav/.csv with KIT missing-code recoding and range audit.", footer_rule),
+        "Convert .sav/.csv with KIT missing-code recoding and range audit.",
         in_path = ellmer::type_string("Input file path or artifact_id"),
         out_format = ellmer::type_string("Target format: csv or sav", required = FALSE),
         recode_missing = ellmer::type_boolean("Recode KIT missing codes to NA", required = FALSE),
@@ -311,7 +396,7 @@ kit_mcp_serve <- function(engine = c("auto", "mcptools", "builtin")) {
       ),
       ellmer::tool(
         safe_wrap(kit_join_prepare),
-        paste0("Merge or stack multi-wave KIT files with duplicate-ID blocking and full-sample default.", footer_rule),
+        "Merge or stack multi-wave KIT files with duplicate-ID blocking and full-sample default.",
         files = ellmer::type_array(ellmer::type_string()),
         waves = ellmer::type_array(ellmer::type_string()),
         id_col = ellmer::type_string("ID column name", required = FALSE),
@@ -323,17 +408,18 @@ kit_mcp_serve <- function(engine = c("auto", "mcptools", "builtin")) {
       ),
       ellmer::tool(
         safe_wrap(kit_score_wle),
-        paste0("Run pure kits PCM/WLE scoring with construct-pollution blocking and diagnostic flags.", footer_rule),
+        "Run pure kits PCM/WLE scoring with construct-pollution blocking, reverse-item guard, and diagnostic flags.",
         artifact_id_or_path = ellmer::type_string("Long-format file path or artifact_id"),
         id_col = ellmer::type_string("ID column name", required = FALSE),
         wave_col = ellmer::type_string("Wave column name", required = FALSE),
         items = ellmer::type_array(ellmer::type_string()),
-        dataset_source = ellmer::type_string("Dataset source, default data1", required = FALSE),
+        dataset_source = ellmer::type_string("Dataset source, default auto", required = FALSE),
+        already_reverse_coded = ellmer::type_boolean("Set TRUE only after reversing reverse-coded items", required = FALSE),
         out_dir = ellmer::type_string("Optional output directory", required = FALSE)
       ),
       ellmer::tool(
         safe_wrap(kit_sem_syntax),
-        paste0("Generate guardrailed lavaan/JASP syntax for LGM, LBM, or RI-CLPM with SI correction.", footer_rule),
+        "Generate guardrailed lavaan/JASP syntax for LGM, LBM, or RI-CLPM with SI correction.",
         model = ellmer::type_string("Model type: lgm, lbm, or riclpm"),
         vars_x = ellmer::type_array(ellmer::type_string(), required = FALSE),
         vars_y = ellmer::type_array(ellmer::type_string(), required = FALSE),
@@ -345,14 +431,39 @@ kit_mcp_serve <- function(engine = c("auto", "mcptools", "builtin")) {
         error_vars_y = ellmer::type_array(ellmer::type_number(), required = FALSE),
         rel_x = ellmer::type_array(ellmer::type_number(), required = FALSE),
         rel_y = ellmer::type_array(ellmer::type_number(), required = FALSE),
-        si = ellmer::type_boolean("Apply SI reliability correction", required = FALSE)
+        si = ellmer::type_boolean("Apply SI reliability correction", required = FALSE),
+        out_dir = ellmer::type_string("Optional output directory", required = FALSE)
       ),
       ellmer::tool(
         safe_wrap(kit_plot),
-        paste0("Render privacy-safe aggregate PNG plots (trajectory, ability_dist, item_fit).", footer_rule),
-        kind = ellmer::type_string("Plot kind: trajectory, ability_dist, or item_fit"),
+        "Render privacy-safe aggregate PNG plots (trajectory, ability_dist, item_fit, item_map).",
+        kind = ellmer::type_string("Plot kind: trajectory, ability_dist, item_fit, or item_map"),
         score_artifact_id = ellmer::type_string("score_artifact_id from kit_score_wle"),
         title = ellmer::type_string("Optional plot title", required = FALSE),
+        out_dir = ellmer::type_string("Optional output directory", required = FALSE)
+      ),
+      ellmer::tool(
+        safe_wrap(kit_check_drift),
+        "Check cross-wave item drift using kits::kits_drift().",
+        artifact_id_or_path = ellmer::type_string("Long-format file path or artifact_id"),
+        items = ellmer::type_array(ellmer::type_string()),
+        wave_col = ellmer::type_string("Wave column name", required = FALSE),
+        ref_wave = ellmer::type_string("Reference wave name", required = FALSE),
+        target_wave = ellmer::type_string("Target wave name", required = FALSE),
+        cut = ellmer::type_number("Drift residual cutoff (default 2)", required = FALSE),
+        min_n = ellmer::type_integer("Minimum sample size (default 30)", required = FALSE),
+        already_reverse_coded = ellmer::type_boolean("Set TRUE only after reversing reverse-coded items", required = FALSE),
+        out_dir = ellmer::type_string("Optional output directory", required = FALSE)
+      ),
+      ellmer::tool(
+        safe_wrap(kit_check_dif),
+        "Check group Differential Item Functioning (DIF) using kits::kits_dif().",
+        artifact_id_or_path = ellmer::type_string("File path or artifact_id"),
+        items = ellmer::type_array(ellmer::type_string()),
+        group_col = ellmer::type_string("Grouping column name"),
+        wave_col = ellmer::type_string("Wave column name", required = FALSE),
+        wave = ellmer::type_string("Optional single wave filter", required = FALSE),
+        already_reverse_coded = ellmer::type_boolean("Set TRUE only after reversing reverse-coded items", required = FALSE),
         out_dir = ellmer::type_string("Optional output directory", required = FALSE)
       )
     )

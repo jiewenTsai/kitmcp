@@ -39,7 +39,7 @@ test_that("Engineering Kill Test 1: stdio JSON-RPC survives dirty .Rprofile in <
   r3 <- fromJSON(out_lines[3])
   expect_equal(r1$result$serverInfo$name, "kitmcp")
   expect_true(grepl("provenance_footer", r1$result$instructions, fixed = TRUE))
-  expect_equal(nrow(r2$result$tools), 7L)
+  expect_equal(nrow(r2$result$tools), 9L)
   payload3 <- fromJSON(r3$result$content$text[1])
   expect_equal(payload3$status, "ok")
   expect_true(payload3$data$n_matched >= 8L)

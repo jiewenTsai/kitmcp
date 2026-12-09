@@ -46,6 +46,37 @@ is_path_allowed <- function(path, allow_artifact_dir = TRUE) {
   }, logical(1)))
 }
 
+kit_read_csv_safe <- function(path, nrows = -1L) {
+  d <- utils::read.csv(
+    path,
+    nrows = nrows,
+    check.names = FALSE,
+    stringsAsFactors = FALSE,
+    fileEncoding = "UTF-8-BOM"
+  )
+  if (ncol(d) > 0L) {
+    names(d)[1L] <- sub("^\ufeff", "", names(d)[1L])
+  }
+  d
+}
+
+summarize_columns_preview <- function(cols, max_preview = 30L) {
+  n_c <- length(cols)
+  if (n_c <= max_preview) {
+    return(list(columns = I(cols), columns_truncated = FALSE, column_prefix_summary = NULL))
+  }
+  pref <- sub("[0-9_].*$", "", cols)
+  pref[!nzchar(pref)] <- "(other)"
+  tb <- sort(table(pref), decreasing = TRUE)
+  top_tb <- utils::head(tb, 12L)
+  pref_str <- paste(sprintf("%s*:%d", names(top_tb), as.integer(top_tb)), collapse = ", ")
+  list(
+    columns = I(cols[seq_len(max_preview)]),
+    columns_truncated = TRUE,
+    column_prefix_summary = pref_str
+  )
+}
+
 format_md_table <- function(df, digits = 4L) {
   if (is.null(df) || !is.data.frame(df) || nrow(df) == 0L) return("")
   cols <- names(df)

@@ -39,8 +39,9 @@ kit_artifact_dir <- function(out_dir = NULL) {
 
 next_artifact_path <- function(dest_dir, prefix, ext = "csv") {
   load_artifact_index()
-  n <- .kitmcp_env$counter + 1L
-  file.path(dest_dir, sprintf("%s_%04d.%s", prefix, n, ext))
+  .kitmcp_env$counter <- .kitmcp_env$counter + 1L
+  save_artifact_index()
+  file.path(dest_dir, sprintf("%s_%04d.%s", prefix, .kitmcp_env$counter, ext))
 }
 
 register_artifact <- function(path, kind, meta = list()) {
