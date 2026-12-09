@@ -258,3 +258,45 @@ test_that("Audit Fix 9 (v0.3.0): BOM roundtrip, wave boundary, Chinese aliases, 
   expect_true(df_res$status %in% c("ok", "warning"))
   expect_true(nzchar(df_res$data$summary_table_md))
 })
+
+test_that("Audit Fix 10 (v0.3.1): Two canonical SI presets (wle_bechger & sum_omega) + non-blocking custom", {
+  tmp <- tempfile("kitmcp_sipreset_")
+  dir.create(tmp)
+  on.exit(unlink(tmp, recursive = TRUE), add = TRUE)
+
+  d <- make_synthetic_long(n_id = 60L, waves = c("T1", "T2", "T3"), n_items = 6L)
+  f <- file.path(tmp, "syn3.csv")
+  write.csv(d, f, row.names = FALSE)
+
+  sc <- kit_score_wle(f, items = sprintf("a%02d", 1:6), out_dir = tmp)
+  expect_true(sc$status %in% c("ok", "warning"))
+  expect_equal(length(sc$data$sum_cols), 3L)
+  expect_true(!is.null(sc$data$si_presets$wle_bechger))
+  expect_true(!is.null(sc$data$si_presets$sum_omega))
+  expect_true(all(is.finite(sc$data$si_presets$sum_omega$error_var)))
+
+  # 1. Default preset: wle_bechger
+  s1 <- kit_sem_syntax(model = "lbm", score_artifact_id_x = sc$data$score_artifact_id, si_preset = "wle_bechger", out_dir = tmp)
+  expect_true(s1$status %in% c("ok", "warning"))
+  expect_equal(s1$data$si_preset, "wle_bechger")
+  expect_true(grepl("ability_t1", s1$data$lavaan_syntax, fixed = TRUE))
+
+  # 2. Second canonical preset: sum_omega
+  s2 <- kit_sem_syntax(model = "lbm", score_artifact_id_x = sc$data$score_artifact_id, si_preset = "sum_omega", out_dir = tmp)
+  expect_true(s2$status %in% c("ok", "warning"))
+  expect_equal(s2$data$si_preset, "sum_omega")
+  expect_true(grepl("sum_t1", s2$data$lavaan_syntax, fixed = TRUE))
+
+  # 3. Custom pairing is allowed without blocking
+  s3 <- kit_sem_syntax(
+    model = "lgm",
+    vars_x = c("x1", "x2", "x3"),
+    error_vars_x = c(0.15, 0.16, 0.17),
+    si = TRUE,
+    si_preset = "custom",
+    out_dir = tmp
+  )
+  expect_equal(s3$status, "warning")
+  expect_equal(s3$data$si_preset, "custom")
+  expect_true(grepl("x1 ~~ 0.150000*x1", s3$data$lavaan_syntax, fixed = TRUE))
+})

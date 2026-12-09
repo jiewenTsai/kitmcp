@@ -9,37 +9,68 @@ kit_sem_syntax <- function(model = c("lgm", "lbm", "riclpm"),
                            rel_x = NULL,
                            rel_y = NULL,
                            si = TRUE,
+                           si_preset = c("wle_bechger", "sum_omega", "custom"),
                            score_artifact_id_x = NULL,
                            score_artifact_id_y = NULL,
                            suffix_x = "",
                            suffix_y = "",
                            out_dir = NULL) {
   model <- match.arg(model)
+  si_preset <- match.arg(si_preset)
   if (!is.null(out_dir) && nzchar(out_dir) && !is_path_allowed(out_dir)) {
     return(kit_result(status = "blocked", blocked_reasons = "out_dir is outside the allowed workspace directory (\u8f38\u51fa\u8cc7\u6599\u593e\u8d85\u51fa\u5de5\u4f5c\u5340\u5141\u8a31\u7bc4\u570d).", source_tool = "kitmcp::kit_sem_syntax"))
   }
 
   warns <- character(0)
 
+  bind_preset_meta <- function(art, preset, cur_vars, cur_ev, cur_rel, suffix, side_lbl) {
+    if (identical(preset, "sum_omega")) {
+      cols <- art$meta$sum_cols
+      ev <- art$meta$error_var_omega
+      rl <- art$meta$omega
+      vv <- art$meta$var_sum
+    } else if (identical(preset, "wle_bechger")) {
+      cols <- art$meta$ability_cols
+      ev <- art$meta$error_var
+      rl <- art$meta$ability_rel
+      vv <- art$meta$var_wle
+    } else {
+      cols <- if (!is.null(cur_vars)) cur_vars else art$meta$ability_cols
+      ev <- if (!is.null(cur_ev)) cur_ev else art$meta$error_var
+      rl <- if (!is.null(cur_rel)) cur_rel else art$meta$ability_rel
+      vv <- art$meta$var_wle
+    }
+    if (is.null(cols) || is.null(ev)) {
+      return(list(blocked = sprintf("Artifact for %s lacks %s metadata; re-run kit_score_wle.", side_lbl, preset)))
+    }
+    out_vars <- if (is.null(cur_vars)) {
+      paste0(cols, suffix)
+    } else {
+      if (length(cur_vars) != length(cols)) {
+        return(list(blocked = sprintf("Wave count mismatch: vars_%s has length %d, but artifact has %d waves.", side_lbl, length(cur_vars), length(cols))))
+      }
+      cur_vars
+    }
+    w_msg <- character(0)
+    if (!is.null(vv) && any(ev >= vv, na.rm = TRUE)) {
+      w_msg <- sprintf("One or more error_var >= Var(%s) in score_artifact_id_%s (%s); SI correction may produce negative residual variance.", side_lbl, side_lbl, preset)
+    }
+    list(blocked = NULL, vars = out_vars, ev = ev, rel = rl, warn = w_msg)
+  }
+
   if (!is.null(score_artifact_id_x) && nzchar(score_artifact_id_x)) {
     ax <- resolve_artifact(score_artifact_id_x)
     if (is.null(ax) || is.null(ax$meta$error_var)) {
       return(kit_result(status = "blocked", blocked_reasons = "Invalid score_artifact_id_x (not a valid score_wle artifact).", source_tool = "kitmcp::kit_sem_syntax"))
     }
-    if (is.null(vars_x)) {
-      vars_x <- paste0(ax$meta$ability_cols, suffix_x)
-    } else if (length(vars_x) != length(ax$meta$ability_cols)) {
-      return(kit_result(
-        status = "blocked",
-        blocked_reasons = sprintf("Wave count mismatch: vars_x has length %d, but score_artifact_id_x has %d waves.", length(vars_x), length(ax$meta$ability_cols)),
-        source_tool = "kitmcp::kit_sem_syntax"
-      ))
+    bx <- bind_preset_meta(ax, si_preset, vars_x, error_vars_x, rel_x, suffix_x, "x")
+    if (!is.null(bx$blocked)) {
+      return(kit_result(status = "blocked", blocked_reasons = bx$blocked, source_tool = "kitmcp::kit_sem_syntax"))
     }
-    error_vars_x <- ax$meta$error_var
-    rel_x <- ax$meta$ability_rel
-    if (!is.null(ax$meta$var_wle) && any(error_vars_x >= ax$meta$var_wle, na.rm = TRUE)) {
-      warns <- c(warns, "One or more error_var >= var_wle in score_artifact_id_x; SI correction may produce negative residual variance.")
-    }
+    vars_x <- bx$vars
+    error_vars_x <- bx$ev
+    rel_x <- bx$rel
+    if (length(bx$warn) > 0L) warns <- c(warns, bx$warn)
   }
 
   if (!is.null(score_artifact_id_y) && nzchar(score_artifact_id_y)) {
@@ -47,20 +78,18 @@ kit_sem_syntax <- function(model = c("lgm", "lbm", "riclpm"),
     if (is.null(ay) || is.null(ay$meta$error_var)) {
       return(kit_result(status = "blocked", blocked_reasons = "Invalid score_artifact_id_y (not a valid score_wle artifact).", source_tool = "kitmcp::kit_sem_syntax"))
     }
-    if (is.null(vars_y)) {
-      vars_y <- paste0(ay$meta$ability_cols, suffix_y)
-    } else if (length(vars_y) != length(ay$meta$ability_cols)) {
-      return(kit_result(
-        status = "blocked",
-        blocked_reasons = sprintf("Wave count mismatch: vars_y has length %d, but score_artifact_id_y has %d waves.", length(vars_y), length(ay$meta$ability_cols)),
-        source_tool = "kitmcp::kit_sem_syntax"
-      ))
+    by <- bind_preset_meta(ay, si_preset, vars_y, error_vars_y, rel_y, suffix_y, "y")
+    if (!is.null(by$blocked)) {
+      return(kit_result(status = "blocked", blocked_reasons = by$blocked, source_tool = "kitmcp::kit_sem_syntax"))
     }
-    error_vars_y <- ay$meta$error_var
-    rel_y <- ay$meta$ability_rel
-    if (!is.null(ay$meta$var_wle) && any(error_vars_y >= ay$meta$var_wle, na.rm = TRUE)) {
-      warns <- c(warns, "One or more error_var >= var_wle in score_artifact_id_y; SI correction may produce negative residual variance.")
-    }
+    vars_y <- by$vars
+    error_vars_y <- by$ev
+    rel_y <- by$rel
+    if (length(by$warn) > 0L) warns <- c(warns, by$warn)
+  }
+
+  if (identical(si_preset, "custom") && isTRUE(si)) {
+    warns <- c(warns, "Custom SI pairing selected; the two recommended kitmcp defaults are 'wle_bechger' (WLE + Bechger) and 'sum_omega' (Sum score + Omega).")
   }
 
   k <- length(vars_x)
@@ -148,9 +177,9 @@ kit_sem_syntax <- function(model = c("lgm", "lbm", "riclpm"),
     lav_uri <- encode_file_uri(lav_path)
     return(kit_result(
       status = if (length(warns) > 0) "warning" else "ok",
-      data = list(model = model, si = si, lavaan_syntax = syn, syntax_path = lav_path),
+      data = list(model = model, si = si, si_preset = si_preset, lavaan_syntax = syn, syntax_path = lav_path),
       warnings = warns,
-      source_tool = sprintf("[%s](%s) (\u5957\u4ef6\uff1alavaan \u8a9e\u6cd5; model=%s, si=%s)", basename(lav_path), lav_uri, model, as.character(si)),
+      source_tool = sprintf("[%s](%s) (\u5957\u4ef6\uff1alavaan \u8a9e\u6cd5; model=%s, si=%s, preset=%s)", basename(lav_path), lav_uri, model, as.character(si), si_preset),
       disclaimer = "\u4f7f\u7528\u532f\u7e3d\u5206\u6578\u9032 SEM \u5efa\u8b70\u642d\u914d SI \u6821\u6b63\uff1b\u8acb\u4f9d\u5be6\u969b\u6536\u6582\u8207\u9069\u914d\u6307\u6a19\u5224\u8b80\uff0c\u4e0d\u4ee3\u8868\u56e0\u679c\u63a8\u8ad6\u3002"
     ))
   }
@@ -218,9 +247,9 @@ kit_sem_syntax <- function(model = c("lgm", "lbm", "riclpm"),
   lav_uri <- encode_file_uri(lav_path)
   kit_result(
     status = if (length(warns) > 0) "warning" else "ok",
-    data = list(model = "riclpm", si = si, lavaan_syntax = syn, syntax_path = lav_path),
+    data = list(model = "riclpm", si = si, si_preset = si_preset, lavaan_syntax = syn, syntax_path = lav_path),
     warnings = warns,
-    source_tool = sprintf("[%s](%s) (\u5957\u4ef6\uff1alavaan \u8a9e\u6cd5; model=riclpm, si=%s)", basename(lav_path), lav_uri, as.character(si)),
+    source_tool = sprintf("[%s](%s) (\u5957\u4ef6\uff1alavaan \u8a9e\u6cd5; model=riclpm, si=%s, preset=%s)", basename(lav_path), lav_uri, as.character(si), si_preset),
     disclaimer = "\u4f7f\u7528\u532f\u7e3d\u5206\u6578\u9032 RI-CLPM \u5efa\u8b70\u642d\u914d SI \u6821\u6b63\uff1b\u8acb\u4f9d\u5be6\u969b\u6536\u6582\u8207\u9069\u914d\u6307\u6a19\u5224\u8b80\uff0c\u4e0d\u4ee3\u8868\u56e0\u679c\u63a8\u8ad6\u3002"
   )
 }

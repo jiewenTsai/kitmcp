@@ -85,11 +85,12 @@ kit_mcp_tool_specs <- function() {
     ),
     list(
       name = "kit_sem_syntax",
-      description = "Generate guardrailed lavaan/JASP syntax for LGM, Latent Basis LBM, or RI-CLPM with SI correction.",
+      description = "Generate guardrailed lavaan/JASP syntax for LGM, Latent Basis LBM, or RI-CLPM with SI correction. Default SI presets: 'wle_bechger' (WLE + Bechger) or 'sum_omega' (Sum score + Omega); 'custom' allowed without blocking.",
       inputSchema = list(
         type = "object",
         properties = list(
           model = list(type = "string", enum = list("lgm", "lbm", "riclpm")),
+          si_preset = list(type = "string", enum = list("wle_bechger", "sum_omega", "custom"), description = "Default SI pair: 'wle_bechger' (WLE + Bechger) or 'sum_omega' (Sum score + Omega); 'custom' for user-specified pairings."),
           vars_x = list(type = "array", items = list(type = "string")),
           vars_y = list(type = "array", items = list(type = "string")),
           score_artifact_id_x = list(type = "string"),
@@ -227,6 +228,7 @@ kit_mcp_dispatch <- function(tool_name, args) {
       rel_x = if (!is.null(args$rel_x)) as.numeric(unlist(args$rel_x)) else NULL,
       rel_y = if (!is.null(args$rel_y)) as.numeric(unlist(args$rel_y)) else NULL,
       si = if (!is.null(args$si)) isTRUE(args$si) else TRUE,
+      si_preset = if (!is.null(args$si_preset)) args$si_preset else "wle_bechger",
       out_dir = args$out_dir
     ))
   }
@@ -309,7 +311,8 @@ kit_mcp_serve_builtin <- function() {
             "(3) reproducible_r_code or lavaan_syntax if returned, and ",
             "(4) ALWAYS copy the exact provenance_footer string verbatim onto the very last line of your reply. ",
             "Soft package policy: ALWAYS prefer kitmcp tools and kitverse/kitmcp dependencies (kits, kitJoin, kitsUI, lavaan, haven, ggplot2). ",
-            "Do NOT invoke external R packages (such as TAM, mirt, eRm) on your own; warn the user first and only proceed if they explicitly insist, with a disclaimer that results are not guaranteed to match kitverse expectations."
+            "Do NOT invoke external R packages (such as TAM, mirt, eRm) on your own; warn the user first and only proceed if they explicitly insist, with a disclaimer that results are not guaranteed to match kitverse expectations. ",
+            "SI correction defaults: use one of two canonical pairs -- (1) 'wle_bechger' (WLE + Bechger reliability) or (2) 'sum_omega' (Sum score + McDonald's omega) -- unless the user explicitly asks for a custom pairing."
           )
         )
       ))
@@ -432,6 +435,7 @@ kit_mcp_serve <- function(engine = c("auto", "mcptools", "builtin")) {
         rel_x = ellmer::type_array(ellmer::type_number(), required = FALSE),
         rel_y = ellmer::type_array(ellmer::type_number(), required = FALSE),
         si = ellmer::type_boolean("Apply SI reliability correction", required = FALSE),
+        si_preset = ellmer::type_string("Default SI pair: wle_bechger, sum_omega, or custom", required = FALSE),
         out_dir = ellmer::type_string("Optional output directory", required = FALSE)
       ),
       ellmer::tool(

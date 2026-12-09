@@ -11,6 +11,7 @@ kit_sem_syntax(
   rel_x = NULL,
   rel_y = NULL,
   si = TRUE,
+  si_preset = c("wle_bechger", "sum_omega", "custom"),
   score_artifact_id_x = NULL,
   score_artifact_id_y = NULL,
   suffix_x = "",
@@ -27,6 +28,7 @@ kit_sem_syntax(
 \item{rel_x}{Optional reliabilities for X.}
 \item{rel_y}{Optional reliabilities for Y.}
 \item{si}{If TRUE, apply Single-Indicator (SI) reliability correction.}
+\item{si_preset}{Default SI pair: "wle_bechger" (WLE + Bechger reliability), "sum_omega" (Sum score + McDonald's omega), or "custom" (allowed without blocking).}
 \item{score_artifact_id_x}{Authoritative score_artifact_id for X.}
 \item{score_artifact_id_y}{Authoritative score_artifact_id for Y.}
 \item{suffix_x}{Optional variable suffix for X.}

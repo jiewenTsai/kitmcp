@@ -160,14 +160,20 @@ kit_score_wle <- function(artifact_id_or_path,
         subj_df$wave <- clean$wave
         subj_df$time <- match(clean$wave, waves)
 
-        # Build wide WLE table matching kitsui_simple_wide (id, ability_t1.., ability_se_t1..)
+        # Build wide WLE + Sum table (id, ability_t1.., ability_se_t1.., sum_t1..)
         all_ids <- unique(clean$id)
         wide_df <- data.frame(id = all_ids, stringsAsFactors = FALSE)
         for (t_idx in seq_len(nw)) {
+          w_nm <- waves[t_idx]
+          idx_w <- which(clean$wave == w_nm)
+          Xw_act <- X[idx_w, , drop = FALSE]
+          Xw_act <- Xw_act[, colSums(!is.na(Xw_act)) > 0L, drop = FALSE]
+          raw_sum_w <- if (ncol(Xw_act) > 0L) rowSums(Xw_act, na.rm = FALSE) else rep(NA_real_, nrow(Xw_act))
           sub_s <- subj_df[subj_df$time == t_idx, , drop = FALSE]
           m_idx <- match(all_ids, sub_s$id)
           wide_df[[sprintf("ability_t%d", t_idx)]] <- sub_s$theta[m_idx]
           wide_df[[sprintf("ability_se_t%d", t_idx)]] <- sub_s$se[m_idx]
+          wide_df[[sprintf("sum_t%d", t_idx)]] <- raw_sum_w[m_idx]
         }
 
         if (nrow(wide_df) < 10L) {
@@ -187,6 +193,28 @@ kit_score_wle <- function(artifact_id_or_path,
                         error = function(e) NULL)
           vw <- if (nrow(s) >= 2L) stats::var(s$theta, na.rm = TRUE) else NA_real_
           sep <- if (length(s$theta) >= 3L && isTRUE(vw > 0)) 1 - mean(s$se^2, na.rm = TRUE) / vw else NA_real_
+          raw_sum_w <- if (ncol(Xw) > 0L) rowSums(Xw, na.rm = FALSE) else rep(NA_real_, nrow(Xw))
+          v_sum <- if (sum(!is.na(raw_sum_w)) >= 2L) stats::var(raw_sum_w, na.rm = TRUE) else NA_real_
+          om <- if (is.null(m) || is.null(m$omega)) NA_real_ else as.numeric(m$omega)
+          if (!is.finite(om) && ncol(Xw) >= 3L) {
+            X_cc <- Xw[stats::complete.cases(Xw), , drop = FALSE]
+            if (nrow(X_cc) >= 10L) {
+              om <- tryCatch({
+                S <- stats::cov(X_cc)
+                sds <- sqrt(diag(S))
+                if (all(is.finite(sds) & sds > 0)) {
+                  fa <- stats::factanal(covmat = stats::cov2cor(S), factors = 1L)
+                  lam <- as.numeric(fa$loadings[, 1L]) * sds
+                  psi <- as.numeric(fa$uniquenesses) * diag(S)
+                  num <- sum(lam)^2
+                  num / (num + sum(psi))
+                } else {
+                  NA_real_
+                }
+              }, error = function(e) NA_real_)
+            }
+          }
+          ev_om <- if (is.finite(om) && is.finite(v_sum)) (1 - om) * v_sum else NA_real_
 
           data.frame(
             time = t_idx,
@@ -196,7 +224,9 @@ kit_score_wle <- function(artifact_id_or_path,
             floor = mean(s$raw == 0, na.rm = TRUE),
             ceiling = mean(s$raw == s$raw_max, na.rm = TRUE),
             alpha = if (is.null(m) || is.null(m$alpha)) NA_real_ else as.numeric(m$alpha),
-            omega = if (is.null(m) || is.null(m$omega)) NA_real_ else as.numeric(m$omega),
+            omega = om,
+            var_sum = v_sum,
+            error_var_omega = ev_om,
             separation = sep,
             ability_rel = if (is.null(m) || is.null(m$bechger)) NA_real_ else as.numeric(m$bechger),
             var_wle = vw,
@@ -247,7 +277,8 @@ kit_score_wle <- function(artifact_id_or_path,
           n_persons = nrow(wide_df),
           waves = as.character(rel_df$wave),
           ability_cols = grep("^ability_t[0-9]+$", names(wide_df), value = TRUE),
-          reliability = rel_df[, c("time", "wave", "n_items", "n", "floor", "ceiling", "ability_rel", "var_wle", "error_var")],
+          sum_cols = grep("^sum_t[0-9]+$", names(wide_df), value = TRUE),
+          reliability = rel_df[, c("time", "wave", "n_items", "n", "floor", "ceiling", "ability_rel", "var_wle", "error_var", "omega", "var_sum", "error_var_omega")],
           item_fit = fit_df[, intersect(c("item_id", "infit", "outfit", "flag"), names(fit_df)), drop = FALSE]
         )
       },
@@ -329,9 +360,13 @@ kit_score_wle <- function(artifact_id_or_path,
         n_persons = res$n_persons,
         waves = res$waves,
         ability_cols = res$ability_cols,
+        sum_cols = res$sum_cols,
         error_var = as.numeric(rel_df$error_var),
         ability_rel = as.numeric(rel_df$ability_rel),
         var_wle = as.numeric(rel_df$var_wle),
+        omega = as.numeric(rel_df$omega),
+        var_sum = as.numeric(rel_df$var_sum),
+        error_var_omega = as.numeric(rel_df$error_var_omega),
         agg_plot_path = agg_plot_path
       )
     )
@@ -372,8 +407,21 @@ kit_score_wle <- function(artifact_id_or_path,
         n_persons = res$n_persons,
         waves = I(res$waves),
         ability_cols = I(res$ability_cols),
+        sum_cols = I(res$sum_cols),
+        si_presets = list(
+          wle_bechger = list(
+            vars = I(res$ability_cols),
+            reliability = I(as.numeric(rel_df$ability_rel)),
+            error_var = I(as.numeric(rel_df$error_var))
+          ),
+          sum_omega = list(
+            vars = I(res$sum_cols),
+            reliability = I(as.numeric(rel_df$omega)),
+            error_var = I(as.numeric(rel_df$error_var_omega))
+          )
+        ),
         reliability = rel_df,
-        summary_table_md = format_md_table(rel_df[, intersect(c("wave", "n", "n_items", "ability_rel", "error_var", "floor", "ceiling"), names(rel_df)), drop = FALSE]),
+        summary_table_md = format_md_table(rel_df[, intersect(c("wave", "n", "n_items", "ability_rel", "error_var", "omega", "error_var_omega", "floor", "ceiling"), names(rel_df)), drop = FALSE]),
         psychometric_flags = flags
       ),
       warnings = warns,
