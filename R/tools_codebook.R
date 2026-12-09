@@ -1,6 +1,6 @@
 # Structured KIT codebook and construct-pollution guardrail (with subscale_group)
 
-kit_codebook_table <- function() {
+kit_codebook_curated_overrides <- function() {
   lan_a <- data.frame(
     var_name = sprintf("lanA%02d", 1:6),
     domain = "lan",
@@ -123,43 +123,140 @@ kit_codebook_table <- function() {
   rbind(lan_a, lan_b, lan_c, emo_au, emo_reg, soc_neg, data3_lan)
 }
 
-kit_search_codebook <- function(query = "", domain = NULL, wave = NULL) {
-  cb <- kit_codebook_table()
+kit_codebook_table <- function() {
+  if (!is.null(.kitmcp_env$codebook_cache)) {
+    return(.kitmcp_env$codebook_cache)
+  }
+  curated <- kit_codebook_curated_overrides()
+  curated$respondent_group <- ifelse(curated$dataset_source == "data3", "childcare_teacher", "parent")
+  curated$item_type <- ""
 
+  csv_path <- system.file("extdata", "kit_codebook.csv", package = "kitmcp")
+  if (!nzchar(csv_path) && file.exists("inst/extdata/kit_codebook.csv")) {
+    csv_path <- "inst/extdata/kit_codebook.csv"
+  }
+  if (!nzchar(csv_path) || !file.exists(csv_path)) {
+    .kitmcp_env$codebook_cache <- curated
+    return(curated)
+  }
+
+  full <- utils::read.csv(csv_path, check.names = FALSE, stringsAsFactors = FALSE, fileEncoding = "UTF-8")
+  idx <- match(curated$var_name, full$var_name)
+  hit <- !is.na(idx)
+  if (any(hit)) {
+    fi <- idx[hit]
+    ci <- which(hit)
+    full$dataset_source[fi] <- curated$dataset_source[ci]
+    full$domain[fi] <- curated$domain[ci]
+    full$subscale_group[fi] <- curated$subscale_group[ci]
+    full$subscale[fi] <- curated$subscale[ci]
+    full$reverse_coded[fi] <- curated$reverse_coded[ci]
+    full$pcm_eligible[fi] <- curated$pcm_eligible[ci]
+    full$trap_warning[fi] <- ifelse(nzchar(curated$trap_warning[ci]), curated$trap_warning[ci], full$trap_warning[fi])
+    full$label_zh[fi] <- ifelse(nzchar(full$label_zh[fi]), paste0(curated$label_zh[ci], " | ", full$label_zh[fi]), curated$label_zh[ci])
+  }
+  miss <- which(!hit)
+  if (length(miss) > 0L) {
+    common_cols <- intersect(names(full), names(curated))
+    full <- rbind(full[, common_cols, drop = FALSE], curated[miss, common_cols, drop = FALSE])
+  }
+  .kitmcp_env$codebook_cache <- full
+  full
+}
+
+kit_search_codebook <- function(query = "",
+                                domain = NULL,
+                                wave = NULL,
+                                respondent = NULL,
+                                limit = 25L,
+                                include_label = TRUE,
+                                max_label_chars = 50L) {
+  cb <- kit_codebook_table()
+  limit <- max(1L, min(as.integer(limit), 80L))
+  max_label_chars <- max(10L, min(as.integer(max_label_chars), 120L))
+
+  if (!is.null(respondent) && nzchar(respondent)) {
+    cb <- cb[grepl(respondent, cb$respondent_group, fixed = TRUE) |
+               grepl(tolower(respondent), tolower(cb$respondent_group), fixed = TRUE), , drop = FALSE]
+  }
   if (!is.null(domain) && nzchar(domain)) {
-    cb <- cb[grepl(domain, cb$domain, ignore.case = TRUE), , drop = FALSE]
+    cb <- cb[grepl(tolower(domain), tolower(cb$domain), fixed = TRUE) |
+               grepl(tolower(domain), tolower(cb$subscale_group), fixed = TRUE) |
+               grepl(tolower(domain), tolower(cb$subscale), fixed = TRUE), , drop = FALSE]
   }
   if (!is.null(wave) && nzchar(wave)) {
-    cb <- cb[grepl(wave, cb$waves, ignore.case = TRUE), , drop = FALSE]
+    cb <- cb[grepl(tolower(wave), tolower(cb$waves), fixed = TRUE), , drop = FALSE]
   }
   if (!is.null(query) && nzchar(query)) {
     terms <- unlist(strsplit(trimws(query), "[[:space:],\u3001\uff0c;\uff1b]+"))
     terms <- terms[nzchar(terms)]
     hit <- rep(FALSE, nrow(cb))
     for (tm in terms) {
+      tm_l <- tolower(tm)
       hit <- hit |
         grepl(tm, cb$var_name, fixed = TRUE) |
-        grepl(tolower(tm), tolower(cb$var_name), fixed = TRUE) |
-        grepl(tm, cb$domain, fixed = TRUE) |
-        grepl(tm, cb$subscale, fixed = TRUE) |
+        grepl(tm_l, tolower(cb$var_name), fixed = TRUE) |
+        grepl(tm_l, tolower(cb$domain), fixed = TRUE) |
+        grepl(tm_l, tolower(cb$subscale_group), fixed = TRUE) |
+        grepl(tm_l, tolower(cb$subscale), fixed = TRUE) |
         grepl(tm, cb$label_zh, fixed = TRUE) |
-        grepl(tm, cb$trap_warning, fixed = TRUE)
+        grepl(tm_l, tolower(cb$trap_warning), fixed = TRUE)
     }
     cb <- cb[hit, , drop = FALSE]
   }
 
+  n_matched <- nrow(cb)
   warns <- character(0)
-  if (nrow(cb) == 0L) {
-    warns <- c(warns, "No matching items in built-in 51-item core codebook (covers lan, emo_au, emo_reg, soc_neg, data3_lan; cognitive/motor/positive-soc items are not yet indexed).")
+  if (n_matched == 0L) {
+    warns <- c(warns, "No matching items found. Try broader Chinese/English keywords or remove respondent/wave filters.")
   }
+
+  matched_summary <- if (n_matched > 0L) {
+    grp_key <- paste0(cb$respondent_group, " | ", cb$subscale_group)
+    tb <- sort(table(grp_key), decreasing = TRUE)
+    top_tb <- utils::head(tb, 15L)
+    data.frame(
+      group = names(top_tb),
+      n_items = as.integer(top_tb),
+      stringsAsFactors = FALSE
+    )
+  } else {
+    data.frame(group = character(0), n_items = integer(0), stringsAsFactors = FALSE)
+  }
+
+  truncated <- n_matched > limit
+  if (truncated) {
+    warns <- c(warns, sprintf(
+      "Matched %d items; returning first %d to save tokens. Narrow by domain, wave, or respondent ('parent', 'childcare_teacher', 'child_adolescent'), or increase limit (max 80).",
+      n_matched, limit
+    ))
+    cb_out <- cb[seq_len(limit), , drop = FALSE]
+  } else {
+    cb_out <- cb
+  }
+
+  if (isTRUE(include_label) && nrow(cb_out) > 0L) {
+    lbl <- as.character(cb_out$label_zh)
+    long_idx <- !is.na(lbl) & nchar(lbl) > max_label_chars
+    lbl[long_idx] <- paste0(substr(lbl[long_idx], 1L, max_label_chars), "...")
+    cb_out$label_zh <- lbl
+  } else if (!isTRUE(include_label) && nrow(cb_out) > 0L) {
+    cb_out$label_zh <- NULL
+  }
+
+  tbl_cols <- intersect(c("var_name", "respondent_group", "subscale_group", "waves", "reverse_coded", "label_zh", "trap_warning"), names(cb_out))
   kit_result(
-    status = if (length(warns) > 0L) "warning" else "ok",
+    status = if (n_matched == 0L) "warning" else "ok",
     data = list(
-      n_matched = nrow(cb),
-      items = cb
+      n_matched = n_matched,
+      n_returned = nrow(cb_out),
+      truncated = truncated,
+      matched_summary = matched_summary,
+      summary_table_md = format_md_table(cb_out[, tbl_cols, drop = FALSE]),
+      items = cb_out
     ),
     warnings = warns,
-    source_tool = "kitmcp::kit_search_codebook (\u5957\u4ef6\uff1abase)"
+    source_tool = "kitmcp::kit_search_codebook (\u5957\u4ef6\uff1abase; kitItmBank)"
   )
 }
 

@@ -24,7 +24,10 @@ test_that("Engineering Kill Test 1: stdio JSON-RPC survives dirty .Rprofile in <
     if (is.na(old_prof)) Sys.unsetenv("R_PROFILE_USER") else Sys.setenv(R_PROFILE_USER = old_prof)
   }, add = TRUE)
 
-  out_lines <- system2(rscript, args = c("--vanilla", "--slave", "-e", shQuote(expr)), input = reqs, stdout = TRUE, stderr = FALSE)
+  tmp_out <- tempfile(fileext = ".jsonl")
+  on.exit(unlink(tmp_out), add = TRUE)
+  system2(rscript, args = c("--vanilla", "--slave", "-e", shQuote(expr)), input = reqs, stdout = tmp_out, stderr = FALSE)
+  out_lines <- readLines(tmp_out, warn = FALSE, encoding = "UTF-8")
   elapsed <- as.numeric(difftime(Sys.time(), t0, units = "secs"))
 
   expect_lt(elapsed, 3.0)

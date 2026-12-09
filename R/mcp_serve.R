@@ -5,13 +5,16 @@ kit_mcp_tool_specs <- function() {
   list(
     list(
       name = "kit_search_codebook",
-      description = paste0("Search structured KIT codebook (supports Chinese & English keywords) with subscale boundaries and trap warnings.", footer_rule),
+      description = paste0("Search full 2,603-item KIT codebook (parent, childcare_teacher, child_adolescent; Chinese & English keywords + item labels) with token-safe pagination (default limit=25), subscale boundaries, and trap warnings.", footer_rule),
       inputSchema = list(
         type = "object",
         properties = list(
           query = list(type = "string"),
           domain = list(type = "string"),
-          wave = list(type = "string")
+          wave = list(type = "string"),
+          respondent = list(type = "string", enum = list("parent", "childcare_teacher", "child_adolescent")),
+          limit = list(type = "integer"),
+          include_label = list(type = "boolean")
         )
       )
     ),
@@ -119,7 +122,10 @@ kit_mcp_dispatch <- function(tool_name, args) {
     return(kit_search_codebook(
       query = if (!is.null(args$query)) args$query else "",
       domain = args$domain,
-      wave = args$wave
+      wave = args$wave,
+      respondent = args$respondent,
+      limit = if (!is.null(args$limit)) as.integer(args$limit) else 25L,
+      include_label = if (!is.null(args$include_label)) isTRUE(args$include_label) else TRUE
     ))
   }
   if (tool_name == "kit_inspect_dir") {
@@ -280,10 +286,13 @@ kit_mcp_serve <- function(engine = c("auto", "mcptools", "builtin")) {
     tools <- list(
       ellmer::tool(
         safe_wrap(kit_search_codebook),
-        paste0("Search structured KIT codebook (supports Chinese & English keywords) with subscale boundaries and trap warnings.", footer_rule),
+        paste0("Search full 2,603-item KIT codebook (parent, childcare_teacher, child_adolescent) with token-safe pagination, subscale boundaries, and trap warnings.", footer_rule),
         query = ellmer::type_string("Keyword to search", required = FALSE),
-        domain = ellmer::type_string("Optional domain filter", required = FALSE),
-        wave = ellmer::type_string("Optional wave filter", required = FALSE)
+        domain = ellmer::type_string("Optional domain/subscale filter", required = FALSE),
+        wave = ellmer::type_string("Optional wave filter", required = FALSE),
+        respondent = ellmer::type_string("Optional respondent filter: parent, childcare_teacher, or child_adolescent", required = FALSE),
+        limit = ellmer::type_integer("Max items returned (default 25, max 80)", required = FALSE),
+        include_label = ellmer::type_boolean("Include truncated item labels (default TRUE)", required = FALSE)
       ),
       ellmer::tool(
         safe_wrap(kit_inspect_dir),

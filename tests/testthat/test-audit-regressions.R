@@ -164,3 +164,20 @@ test_that("Audit Fix 7: Soft package guardrail blocks TAM by default and warns o
   expect_equal(r_ovr$status, "warning")
   expect_true(grepl("TAM", r_ovr$provenance_footer, fixed = TRUE))
 })
+
+test_that("Audit Fix 8: Full 2,603-item KIT codebook loads and enforces token-safe pagination", {
+  r_all <- kit_search_codebook(query = "", limit = 200L)
+  expect_true(r_all$data$n_matched >= 2000L)
+  expect_equal(r_all$data$n_returned, 80L)
+  expect_true(isTRUE(r_all$data$truncated))
+  expect_true(nrow(r_all$data$matched_summary) > 0L)
+
+  r_t <- kit_search_codebook(query = "", respondent = "childcare_teacher", limit = 10L)
+  expect_true(r_t$data$n_matched >= 500L)
+  expect_equal(r_t$data$n_returned, 10L)
+  expect_true(all(r_t$data$items$respondent_group == "childcare_teacher"))
+
+  r_ca <- kit_search_codebook(query = "", respondent = "child_adolescent", limit = 10L)
+  expect_true(r_ca$data$n_matched >= 500L)
+  expect_equal(r_ca$data$n_returned, 10L)
+})
