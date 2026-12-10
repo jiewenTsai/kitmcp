@@ -117,11 +117,13 @@ kit_result <- function(status = c("ok", "warning", "blocked"),
     data$output_artifact_id <- NULL
   }
 
-  src_link <- format_clickable_source(source_tool)
+  src_link <- sub("^kitmcp::", "", format_clickable_source(source_tool))
+  kv <- tryCatch(as.character(utils::packageVersion("kitmcp")), error = function(e) "dev")
+  watermark <- "\u672c\u6a5f kitmcp \u8a08\u7b97\u9a57\u8b49\uff0cAI \u8f14\u52a9\u6587\u5b57\u6574\u7406\uff0c\u7814\u7a76\u8005\u8ca0\u6700\u7d42\u8a6e\u91cb\u8cac\u4efb"
   footer <- if (!is.null(disclaimer) && nzchar(disclaimer)) {
-    sprintf("[\u4f86\u6e90\uff1a%s \uff5c \u8b66\u8a9e\uff1a%s]", src_link, disclaimer)
+    sprintf("[\u4f86\u6e90\uff1akitmcp v%s\uff5c%s\uff5c%s\uff5c\u8b66\u8a9e\uff1a%s]", kv, src_link, watermark, disclaimer)
   } else {
-    sprintf("[\u4f86\u6e90\uff1a%s]", src_link)
+    sprintf("[\u4f86\u6e90\uff1akitmcp v%s\uff5c%s\uff5c%s]", kv, src_link, watermark)
   }
 
   list(

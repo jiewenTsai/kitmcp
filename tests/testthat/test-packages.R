@@ -79,6 +79,12 @@ test_that("kit_install_package is registered in MCP tool specs and dispatch", {
   r_disp <- kitmcp:::kit_mcp_dispatch("kit_install_package", list(packages = list("stats"), user_confirmed = FALSE))
   expect_equal(r_disp$status, "ok")
   expect_true(grepl("kit_install_package", r_disp$provenance_footer, fixed = TRUE))
+  expect_true(grepl(paste0("kitmcp v", as.character(utils::packageVersion("kitmcp"))), r_disp$provenance_footer, fixed = TRUE))
+  expect_true(grepl("\u672c\u6a5f kitmcp \u8a08\u7b97\u9a57\u8b49\uff0cAI \u8f14\u52a9\u6587\u5b57\u6574\u7406\uff0c\u7814\u7a76\u8005\u8ca0\u6700\u7d42\u8a6e\u91cb\u8cac\u4efb", r_disp$provenance_footer, fixed = TRUE))
+
+  r_ovr <- kit_check_packages("ltm", allow_external = TRUE)
+  expect_true(grepl("\u8b66\u8a9e\uff1a", r_ovr$provenance_footer, fixed = TRUE))
+  expect_true(grepl("\u672c\u6a5f kitmcp \u8a08\u7b97\u9a57\u8b49", r_ovr$provenance_footer, fixed = TRUE))
 })
 
 test_that("kit_default_pkg_repos respects KITMCP_CRAN and cmdstanr r-universe", {
