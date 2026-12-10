@@ -177,6 +177,7 @@ kit_optional_packages <- function() {
       "mclust", "tidyLPA", "poLCA",
       "emmeans", "broom", "broom.mixed", "performance",
       "effectsize", "report", "parameters", "lavaanExtra", "flextable",
+      "DBI", "RSQLite",
       "mgcv", "RTMB",
       "rstan", "cmdstanr", "brms", "rjags", "R2jags",
       "mirt", "TAM", "psychotools", "dexter", "eRm", "cNORM"
@@ -188,6 +189,7 @@ kit_optional_packages <- function() {
       "LPA/LCA", "LPA/LCA", "LPA/LCA",
       "Post-hoc/Tidiers", "Post-hoc/Tidiers", "Post-hoc/Tidiers", "Diagnostics",
       "SEM/Reporting", "SEM/Reporting", "SEM/Reporting", "SEM/Reporting", "SEM/Reporting",
+      "JASP Export", "JASP Export",
       "GAM", "Custom Psychometrics",
       "Bayesian", "Bayesian", "Bayesian", "Bayesian", "Bayesian",
       "Advanced IRT", "Advanced IRT", "Advanced IRT", "Advanced IRT", "Advanced IRT", "Norming"
@@ -213,6 +215,8 @@ kit_optional_packages <- function() {
       "Formatted parameter tables with CIs and standardized estimates (easystats)",
       "APA SEM fit/parameter tables (nice_fit, nice_lavaan) and SEM path diagrams (lavaan_plot)",
       "Publication-ready APA tables with Word (.docx) and HTML export",
+      "Database interface used by kit_export_jasp() to write JASP SQLite archives",
+      "SQLite backend used by kit_export_jasp() to write .jasp files",
       "Generalized Additive Models (GAM) for nonlinear trajectories",
       "Automatic differentiation custom statistical and psychometric models",
       "Bayesian modeling via Stan (R interface)",
@@ -228,12 +232,12 @@ kit_optional_packages <- function() {
       "Continuous norming and developmental norm curves"
     ),
     repo = c(
-      rep("CRAN", 23L),
+      rep("CRAN", 25L),
       "https://stan-dev.r-universe.dev",
       rep("CRAN", 9L)
     ),
     needs_toolchain = c(
-      rep(FALSE, 22L),
+      rep(FALSE, 24L),
       TRUE, TRUE, TRUE, TRUE, TRUE,
       rep(FALSE, 6L)
     ),

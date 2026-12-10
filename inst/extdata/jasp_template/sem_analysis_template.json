@@ -1,0 +1,237 @@
+{
+  "columns": [],
+  "dynamicModule": {
+    "analysisEntry": "SEM",
+    "moduleMaintainer": "JASP Team <info@jasp-stats.org>",
+    "moduleName": "jaspSem",
+    "moduleVersion": "0.95.5",
+    "moduleWebsite": "https://github.com/jasp-stats/jaspSem/"
+  },
+  "hasReport": false,
+  "id": 0,
+  "name": "SEM",
+  "options": {
+    ".meta": {
+      "freeParameters": {
+        "shouldEncode": true
+      },
+      "group": {
+        "shouldEncode": true
+      },
+      "samplingWeights": {
+        "shouldEncode": true
+      }
+    },
+    "additionalFitMeasures": true,
+    "alpha": 0.05,
+    "ave": false,
+    "bootSeed": 1,
+    "bootstrapCiType": "percentileBiasCorrected",
+    "bootstrapSamples": 1000,
+    "bootstrapSamplesBollenStine": 1000,
+    "ciLevel": 0.95,
+    "convergenceRateThreshold": 0.1,
+    "dataType": "raw",
+    "dependentCorrelation": true,
+    "efaConstrained": true,
+    "emulation": "lavaan",
+    "equalIntercept": false,
+    "equalLatentCovariance": false,
+    "equalLatentVariance": false,
+    "equalLoading": false,
+    "equalMean": false,
+    "equalRegression": false,
+    "equalResidual": false,
+    "equalResidualCovariance": false,
+    "equalThreshold": false,
+    "errorCalculationMethod": "standard",
+    "estimator": "mlr",
+    "exogenousCovariateConditional": false,
+    "exogenousCovariateFixed": true,
+    "exogenousLatentCorrelation": true,
+    "factorScaling": "factorLoading",
+    "freeParameters": {
+      "columns": [],
+      "model": "",
+      "modelOriginal": "",
+      "optionKey": "value",
+      "prefixedColumns": {
+        "data.": []
+      },
+      "types": [],
+      "value": []
+    },
+    "group": {
+      "types": "unknown",
+      "value": ""
+    },
+    "htmt": false,
+    "impliedCovariance": false,
+    "informationMatrix": "expected",
+    "latentInterceptFixedToZero": true,
+    "manifestInterceptFixedToZero": false,
+    "manifestMeanFixedToZero": false,
+    "mardiasCoefficient": false,
+    "maxIterations": 1000,
+    "meanStructure": false,
+    "modelTest": "default",
+    "models": [],
+    "modificationIndex": false,
+    "modificationIndexHiddenLow": false,
+    "modificationIndexThreshold": 10,
+    "naAction": "fiml",
+    "numberOfAnts": 10,
+    "observedCovariance": false,
+    "optimizerFunction": "percentChangeMeanEstimate",
+    "orthogonal": false,
+    "pathPlot": false,
+    "pathPlotLegend": false,
+    "pathPlotParameter": true,
+    "pathPlotParameterStandardized": false,
+    "plotHeight": 320,
+    "plotWidth": 480,
+    "rSquared": false,
+    "reliability": false,
+    "residualCovariance": false,
+    "residualSingleIndicatorOmitted": true,
+    "residualVariance": true,
+    "sampleSize": 0,
+    "samplingWeights": {
+      "types": "unknown",
+      "value": ""
+    },
+    "scalingParameter": true,
+    "searchAlgorithm": "antColonyOptimization",
+    "seed": 1,
+    "sensitivityAnalysis": false,
+    "setSeed": false,
+    "sizeOfSolutionArchive": 100,
+    "standardizedEstimate": true,
+    "standardizedEstimateType": "all",
+    "standardizedResidual": false,
+    "standardizedVariable": false,
+    "threshold": true,
+    "userGaveSeed": false,
+    "warnings": false
+  },
+  "progress": {},
+  "rSources": {},
+  "rfile": "",
+  "saveState": "default",
+  "status": "complete",
+  "title": "Structural Equation Modeling",
+  "titleDef": "Structural Equation Modeling",
+  "userdata": {
+    "children": {
+      "modelContainer": {
+        "children": {
+          "modelContainer_addfit": {
+            "note": {
+              "delta": {
+                "ops": [
+                  {
+                    "insert": "We can confirm this finding with the additional fit measures. CFI, TLI are both close to 1 (they should be larger than .95). The RMSEA also shows good fit, its value is close to zero (it should be smaller than .05 for good fit). in general, this is a well fitting model.\n"
+                  }
+                ]
+              },
+              "deltaAvailable": true,
+              "format": "html",
+              "text": "<p>We can confirm this finding with the additional fit measures. CFI, TLI are both close to 1 (they should be larger than .95). The RMSEA also shows good fit, its value is close to zero (it should be smaller than .05 for good fit). in general, this is a well fitting model.<\/p>",
+              "visible": true
+            }
+          },
+          "modelContainer_params": {
+            "children": {
+              "modelContainer_params_cov": {
+                "note": {
+                  "delta": {
+                    "ops": [
+                      {
+                        "insert": "To inspect the residual variances we again look into the standardized-All column to see which variables have lots of residual variance left, that is, are poor indicators of their latent variable. Variable y2 has a rather high residual variance of .486, meaning 48.6% of variance in the variable are not explained by the latent variable or any of the other residual variance.\n"
+                      }
+                    ]
+                  },
+                  "deltaAvailable": true,
+                  "format": "html",
+                  "text": "<p>To inspect the residual variances we again look into the standardized-All column to see which variables have lots of residual variance left, that is, are poor indicators of their latent variable. Variable y2 has a rather high residual variance of .486, meaning 48.6% of variance in the variable are not explained by the latent variable or any of the other residual variance.<\/p>",
+                  "visible": true
+                }
+              },
+              "modelContainer_params_indeff": {
+                "note": {
+                  "delta": {
+                    "ops": [
+                      {
+                        "insert": "Some of the residual covariances are not significant, we might dismiss these in the future. The residual correlation for variable y2 and y6 is the largest (column Standardized-All) with 0.356.\n"
+                      }
+                    ]
+                  },
+                  "deltaAvailable": true,
+                  "format": "html",
+                  "text": "<p>Some of the residual covariances are not significant, we might dismiss these in the future. The residual correlation for variable y2 and y6 is the largest (column Standardized-All) with 0.356.<\/p>",
+                  "visible": true
+                }
+              },
+              "modelContainer_params_lvar": {
+                "note": {
+                  "delta": {
+                    "ops": [
+                      {
+                        "insert": "The latent regressions are all significant. Latent variable ind60 positively predicts dem60 and positively predicts dem65. Latent variable dem60 positively predicts dem65. An increase in the industrialization in 1960 leads to an increase of democracy in 1960 and an increase in democracy in 1965. An increase in the democracy in 1960 leads to an increase in the democracy in 1965 (unsurprisingly).\n"
+                      }
+                    ]
+                  },
+                  "deltaAvailable": true,
+                  "format": "html",
+                  "text": "<p>The latent regressions are all significant. Latent variable ind60 positively predicts dem60 and positively predicts dem65. Latent variable dem60 positively predicts dem65. An increase in the industrialization in 1960 leads to an increase of democracy in 1960 and an increase in democracy in 1965. An increase in the democracy in 1960 leads to an increase in the democracy in 1965 (unsurprisingly).<\/p>",
+                  "visible": true
+                }
+              },
+              "modelContainer_params_reg": {
+                "note": {
+                  "delta": {
+                    "ops": [
+                      {
+                        "insert": "Since the factor is scaled with the first loading of each item, these are fixed to 1. Looking at the standardized loadings (\"All\" column) for factor dem60, we see that y1 is the \"best\" indicator of the factor, since it has the highest loading. \n"
+                      }
+                    ]
+                  },
+                  "deltaAvailable": true,
+                  "format": "html",
+                  "text": "<p>Since the factor is scaled with the first loading of each item, these are fixed to 1. Looking at the standardized loadings (\"All\" column) for factor dem60, we see that y1 is the \"best\" indicator of the factor, since it has the highest loading. <\/p>",
+                  "visible": true
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "firstNote": {
+      "delta": {
+        "ops": [
+          {
+            "insert": "The first table provides the chi-square test of the model; in this case the test is not significant, which means that our nullhypothesis that our model equals the model in the population holds. \n"
+          }
+        ]
+      },
+      "deltaAvailable": true,
+      "format": "html",
+      "text": "<p>The first table provides the chi-square test of the model; in this case the test is not significant, which means that our nullhypothesis that our model equals the model in the population holds. <\/p>",
+      "visible": true
+    },
+    "lastNote": {
+      "delta": {
+        "ops": [
+          {
+            "insert": "As with most structural equation models we are interested in the relations between latent variables and if the model fits the data. We ascertainted quite good model fit, and we saw that the latent variables are positively related. \n"
+          }
+        ]
+      },
+      "deltaAvailable": true,
+      "format": "html",
+      "text": "<p>As with most structural equation models we are interested in the relations between latent variables and if the model fits the data. We ascertainted quite good model fit, and we saw that the latent variables are positively related. <\/p>",
+      "visible": true
+    }
+  }
+}

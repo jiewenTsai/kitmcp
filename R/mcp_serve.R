@@ -1,4 +1,4 @@
-# MCP stdio server (10 tools) + cross-platform Win/Mac/Ubuntu config & doctor
+# MCP stdio server (11 tools) + cross-platform Win/Mac/Ubuntu config & doctor
 
 kit_mcp_tool_specs <- function() {
   list(
@@ -159,7 +159,7 @@ kit_mcp_tool_specs <- function() {
     ),
     list(
       name = "kit_install_package",
-      description = "Check install status of kitmcp whitelisted on-demand R packages (lme4, lmerTest, glmmTMB, survey, mice, semTools, tidySEM, mxsem, mclust, tidyLPA, poLCA, emmeans, broom, broom.mixed, performance, effectsize, report, parameters, lavaanExtra, flextable, mgcv, RTMB, rstan, cmdstanr, brms, rjags, R2jags, mirt, TAM, psychotools, dexter, eRm, cNORM) and install them ONLY after explicit user consent (user_confirmed = TRUE). Refuses unlisted packages.",
+      description = "Check install status of kitmcp whitelisted on-demand R packages (lme4, lmerTest, glmmTMB, survey, mice, semTools, tidySEM, mxsem, mclust, tidyLPA, poLCA, emmeans, broom, broom.mixed, performance, effectsize, report, parameters, lavaanExtra, flextable, DBI, RSQLite, mgcv, RTMB, rstan, cmdstanr, brms, rjags, R2jags, mirt, TAM, psychotools, dexter, eRm, cNORM) and install them ONLY after explicit user consent (user_confirmed = TRUE). Refuses unlisted packages.",
       inputSchema = list(
         type = "object",
         properties = list(
@@ -168,6 +168,39 @@ kit_mcp_tool_specs <- function() {
           repos = list(type = "array", items = list(type = "string"), description = "Optional custom repository URLs.")
         ),
         required = list("packages")
+      )
+    ),
+    list(
+      name = "kit_export_jasp",
+      description = "Export a privacy-safe, double-click-ready JASP (.jasp) SEM archive containing validated dataset + lavaan models (auto-extracts observed variables, recodes KIT missing codes, validates syntax). Users open the .jasp file in JASP to compute results automatically.",
+      inputSchema = list(
+        type = "object",
+        properties = list(
+          artifact_id_or_path = list(type = "string", description = "Dataset file path (.csv/.sav) or opaque artifact_id."),
+          models = list(
+            type = "array",
+            description = "Array of SEM model objects, each with name, syntax (lavaan), and optional analysis_title.",
+            items = list(
+              type = "object",
+              properties = list(
+                name = list(type = "string"),
+                syntax = list(type = "string"),
+                analysis_title = list(type = "string")
+              ),
+              required = list("name", "syntax")
+            )
+          ),
+          out_path = list(type = "string", description = "Optional output .jasp file path inside workspace."),
+          out_dir = list(type = "string", description = "Optional output directory."),
+          title = list(type = "string", description = "Default JASP analysis card title."),
+          estimator = list(type = "string", enum = list("default", "ml", "mlr", "mlm", "wlsmv", "dwls", "gls", "uls")),
+          missing = list(type = "string", enum = list("fiml", "listwise")),
+          standardized = list(type = "boolean"),
+          additional_fit_measures = list(type = "boolean"),
+          path_plot = list(type = "boolean"),
+          recode_missing = list(type = "boolean")
+        ),
+        required = list("artifact_id_or_path", "models")
       )
     )
   )
@@ -282,6 +315,21 @@ kit_mcp_dispatch <- function(tool_name, args) {
       packages = unlist(args$packages),
       user_confirmed = isTRUE(args$user_confirmed),
       repos = if (!is.null(args$repos)) unlist(args$repos) else NULL
+    ))
+  }
+  if (tool_name == "kit_export_jasp") {
+    return(kit_export_jasp(
+      artifact_id_or_path = args$artifact_id_or_path,
+      models = args$models,
+      out_path = args$out_path,
+      out_dir = args$out_dir,
+      title = if (!is.null(args$title)) args$title else "KIT SEM Analysis",
+      estimator = if (!is.null(args$estimator)) args$estimator else "mlr",
+      missing = if (!is.null(args$missing)) args$missing else "fiml",
+      standardized = if (!is.null(args$standardized)) isTRUE(args$standardized) else TRUE,
+      additional_fit_measures = if (!is.null(args$additional_fit_measures)) isTRUE(args$additional_fit_measures) else TRUE,
+      path_plot = isTRUE(args$path_plot),
+      recode_missing = if (!is.null(args$recode_missing)) isTRUE(args$recode_missing) else TRUE
     ))
   }
   kit_result(status = "blocked", blocked_reasons = paste("Unknown tool:", tool_name), source_tool = "kitmcp::mcp_serve")
@@ -498,6 +546,25 @@ kit_mcp_serve <- function(engine = c("auto", "mcptools", "builtin")) {
         packages = ellmer::type_array(ellmer::type_string()),
         user_confirmed = ellmer::type_boolean("Set FALSE to check status; set TRUE only after explicit user consent", required = FALSE),
         repos = ellmer::type_array(ellmer::type_string(), required = FALSE)
+      ),
+      ellmer::tool(
+        safe_wrap(kit_export_jasp),
+        "Export a privacy-safe, double-click-ready JASP (.jasp) SEM archive containing validated dataset and lavaan models.",
+        artifact_id_or_path = ellmer::type_string("Dataset file path (.csv/.sav) or artifact_id"),
+        models = ellmer::type_array(ellmer::type_object(
+          name = ellmer::type_string("Model name"),
+          syntax = ellmer::type_string("lavaan model syntax"),
+          analysis_title = ellmer::type_string("Optional JASP analysis card title", required = FALSE)
+        )),
+        out_path = ellmer::type_string("Optional output .jasp file path", required = FALSE),
+        out_dir = ellmer::type_string("Optional output directory", required = FALSE),
+        title = ellmer::type_string("Default analysis card title", required = FALSE),
+        estimator = ellmer::type_string("SEM estimator (default mlr)", required = FALSE),
+        missing = ellmer::type_string("Missing handling: fiml or listwise", required = FALSE),
+        standardized = ellmer::type_boolean("Include standardized estimates", required = FALSE),
+        additional_fit_measures = ellmer::type_boolean("Include additional fit measures", required = FALSE),
+        path_plot = ellmer::type_boolean("Enable JASP path plot", required = FALSE),
+        recode_missing = ellmer::type_boolean("Recode KIT missing codes to NA", required = FALSE)
       )
     )
     return(mcptools::mcp_server(tools = tools))
