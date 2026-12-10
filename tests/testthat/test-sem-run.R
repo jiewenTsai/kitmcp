@@ -116,10 +116,17 @@ test_that("kit_sem_run preserves mediation indirect effects, LBM free basis load
   csv_path <- file.path(tmp, "diverse.csv")
   write.csv(d, csv_path, row.names = FALSE)
 
-  # 1. Very simple observed-only mediation model
+  # 1. Very simple observed-only mediation model compared alongside an unlabeled model
+  # (regression test: labeled vs unlabeled lavaan parameterEstimates differ in 'label' column)
   syn_med <- "M ~ a*X\nY ~ b*M + c*X\nind := a*b\ntotal := c + a*b"
-  r_med <- kit_sem_run(csv_path, list(list(name = "Mediation", syntax = syn_med)), out_dir = tmp)
+  syn_unlab <- "M ~ X\nY ~ M + X"
+  r_med <- kit_sem_run(
+    csv_path,
+    list(list(name = "Mediation", syntax = syn_med), list(name = "Unlabeled", syntax = syn_unlab)),
+    out_dir = tmp
+  )
   expect_equal(r_med$status, "ok")
+  expect_equal(r_med$data$n_models, 2L)
   expect_true(grepl("ind := a*b", r_med$data$summary_table_md, fixed = TRUE))
   expect_true(grepl("total:=c+a*b", gsub(" ", "", r_med$data$summary_table_md), fixed = TRUE))
 

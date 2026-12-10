@@ -34,6 +34,13 @@ kit_sem_run <- function(artifact_id_or_path,
       source_tool = "kitmcp::kit_sem_run (\u5957\u4ef6\uff1alavaan)"
     ))
   }
+  if (!is.null(out_dir) && nzchar(out_dir) && !is_path_allowed(out_dir)) {
+    return(kit_result(
+      status = "blocked",
+      blocked_reasons = "Output directory is outside the allowed workspace directory.",
+      source_tool = "kitmcp::kit_sem_run (\u5957\u4ef6\uff1alavaan)"
+    ))
+  }
 
   parsed_models <- kit_parse_jasp_models(models, default_title = "SEM")
   if (length(parsed_models) == 0L) {
@@ -266,7 +273,17 @@ kit_sem_run <- function(artifact_id_or_path,
   fit_df <- if (length(fit_rows) > 0L) do.call(rbind, fit_rows) else data.frame()
   key_df <- if (length(key_rows) > 0L) do.call(rbind, key_rows) else data.frame()
   load_df <- if (length(load_rows) > 0L) do.call(rbind, load_rows) else data.frame()
-  full_df <- if (length(full_rows) > 0L) do.call(rbind, full_rows) else data.frame()
+  full_df <- if (length(full_rows) > 0L) {
+    all_cols <- unique(unlist(lapply(full_rows, names)))
+    aligned <- lapply(full_rows, function(df_i) {
+      miss_c <- setdiff(all_cols, names(df_i))
+      for (mc in miss_c) df_i[[mc]] <- NA
+      df_i[, all_cols, drop = FALSE]
+    })
+    do.call(rbind, aligned)
+  } else {
+    data.frame()
+  }
 
   fit_md <- format_md_table(fit_df, digits = 3L)
   key_md <- format_md_table(key_df, digits = 3L)

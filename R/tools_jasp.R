@@ -75,11 +75,11 @@ kit_jasp_extract_vars <- function(syntax, col_names) {
     if (inherits(pt, "error")) {
       return(list(ok = FALSE, error = paste("Invalid lavaan syntax:", conditionMessage(pt)), used_vars = character(0), missing_vars = character(0)))
     }
-    latents <- unique(pt$lhs[pt$op == "=~"])
+    latents <- unique(pt$lhs[pt$op %in% c("=~", "<~")])
     defined <- unique(pt$lhs[pt$op == ":="])
-    # Exclude defined-parameter formulas (:=) and constraints (==, <, >) when extracting observed variable names
-    pt_eq <- pt[!(pt$op %in% c(":=", "==", "<", ">")), , drop = FALSE]
-    cand <- unique(c(pt_eq$lhs, pt_eq$rhs))
+    # Exclude defined-parameter formulas (:=), constraints (==, <, >), and ordinal thresholds (|)
+    pt_eq <- pt[!(pt$op %in% c(":=", "==", "<", ">", "|")), , drop = FALSE]
+    cand <- unique(c(pt_eq$lhs, pt_eq$rhs, pt$lhs[pt$op == "|"]))
     cand <- cand[nzchar(cand) & !(cand %in% c("1", latents, defined))]
     # Drop numeric constants or constraint expressions
     cand <- cand[!grepl("^[0-9.eE+-]+$", cand)]
@@ -269,6 +269,13 @@ kit_export_jasp <- function(artifact_id_or_path,
   }
 
   # Resolve output .jasp path
+  if (!is.null(out_dir) && nzchar(out_dir) && !is_path_allowed(out_dir)) {
+    return(kit_result(
+      status = "blocked",
+      blocked_reasons = "Output directory is outside the allowed workspace directory.",
+      source_tool = "kitmcp::kit_export_jasp (\u5957\u4ef6\uff1aDBI, RSQLite, jsonlite)"
+    ))
+  }
   target_dir <- if (!is.null(out_dir) && nzchar(out_dir)) out_dir else kit_artifact_dir(NULL)
   if (is.null(out_path) || !nzchar(out_path)) {
     dir.create(target_dir, recursive = TRUE, showWarnings = FALSE)
@@ -306,7 +313,7 @@ kit_export_jasp <- function(artifact_id_or_path,
 
   # Populate internal.sqlite
   con <- DBI::dbConnect(RSQLite::SQLite(), file.path(work_dir, "internal.sqlite"))
-  on.exit(if (DBI::dbIsValid(con)) DBI::dbDisconnect(con), add = TRUE)
+  on.exit(if (DBI::dbIsValid(con)) DBI::dbDisconnect(con), add = TRUE, after = FALSE)
   DBI::dbExecute(con, "DELETE FROM Columns")
   DBI::dbExecute(con, "DELETE FROM Labels")
   DBI::dbExecute(con, "DROP TABLE IF EXISTS DataSet_1")
@@ -416,7 +423,7 @@ kit_export_jasp <- function(artifact_id_or_path,
     zip::zipr(zipfile = out_jasp, files = file.path(work_dir, files_to_zip), mode = "cherry-pick")
   } else {
     old_wd <- setwd(work_dir)
-    on.exit(setwd(old_wd), add = TRUE)
+    on.exit(setwd(old_wd), add = TRUE, after = FALSE)
     suppressWarnings(utils::zip(zipfile = out_jasp, files = files_to_zip, flags = "-q"))
   }
 
