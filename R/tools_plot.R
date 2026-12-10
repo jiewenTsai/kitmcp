@@ -110,6 +110,7 @@ kit_plot <- function(kind = c("trajectory", "ability_dist", "item_fit", "item_ma
         dst_png = png_path,
         lib_paths = .libPaths()
       ),
+      env = kit_callr_env(),
       timeout = 45
     )
 

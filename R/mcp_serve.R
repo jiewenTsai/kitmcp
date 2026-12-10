@@ -377,6 +377,7 @@ kit_mcp_dispatch <- function(tool_name, args) {
 }
 
 kit_mcp_serve_builtin <- function() {
+  kit_ensure_utf8_locale()
   con_in <- file("stdin", open = "rb")
   on.exit(try(close(con_in), silent = TRUE), add = TRUE)
 
@@ -389,6 +390,7 @@ kit_mcp_serve_builtin <- function() {
   repeat {
     line <- readLines(con_in, n = 1L, warn = FALSE, encoding = "UTF-8")
     if (length(line) == 0L) break
+    line <- kit_mark_utf8(line)
     line <- trimws(line)
     if (!nzchar(line)) next
 
@@ -470,6 +472,7 @@ kit_mcp_serve_builtin <- function() {
 
 kit_mcp_serve <- function(engine = c("auto", "mcptools", "builtin")) {
   engine <- match.arg(engine)
+  kit_ensure_utf8_locale()
   Sys.setenv(KITMCP_PERSIST_ARTIFACTS = "1")
   use_posit <- (engine == "mcptools") ||
     (engine == "auto" && requireNamespace("mcptools", quietly = TRUE) && requireNamespace("ellmer", quietly = TRUE))
@@ -678,8 +681,13 @@ kit_mcp_config <- function(client = c("antigravity", "claude_desktop", "claude_c
   )
   ws_norm <- NULL
   if (!is.null(workspace) && nzchar(workspace)) {
-    ws_norm <- normalizePath(workspace, winslash = "/", mustWork = FALSE)
+    ws_norm <- kit_clean_path(workspace)
     entry$env <- list(KITMCP_ROOT = ws_norm)
+  }
+  if (.Platform$OS.type != "windows") {
+    if (is.null(entry$env)) entry$env <- list()
+    entry$env$LANG <- "en_US.UTF-8"
+    entry$env$LC_CTYPE <- "en_US.UTF-8"
   }
 
   toml_esc <- function(s) {

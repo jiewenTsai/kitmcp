@@ -118,6 +118,7 @@ kit_check_drift <- function(artifact_id_or_path,
         min_nv = as.integer(min_n),
         lib_paths = .libPaths()
       ),
+      env = kit_callr_env(),
       timeout = 90
     )
 
@@ -266,6 +267,7 @@ kit_check_dif <- function(artifact_id_or_path,
         it_cols = as.character(items),
         lib_paths = .libPaths()
       ),
+      env = kit_callr_env(),
       timeout = 90
     )
 

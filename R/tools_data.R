@@ -101,14 +101,15 @@ kit_convert_file <- function(in_path,
         list(blocked = FALSE, n_rows = nrow(d), n_cols = ncol(d), audit = as.list(audit))
       },
       args = list(
-        src_path = ref$path,
-        dst_path = out_path,
+        src_path = kit_clean_path(ref$path),
+        dst_path = kit_clean_path(out_path),
         fmt = out_format,
         do_recode = isTRUE(recode_missing),
         min_v = min_valid,
         max_v = max_valid,
         lib_paths = .libPaths()
       ),
+      env = kit_callr_env(),
       timeout = 60
     )
 
@@ -301,16 +302,17 @@ kit_join_prepare <- function(files,
         )
       },
       args = list(
-        paths = unname(resolved_paths),
+        paths = vapply(unname(resolved_paths), kit_clean_path, character(1)),
         w_nms = as.character(waves),
         id_c = id_col,
         keep_c = keep_cols,
         m_mode = mode,
         j_type = join_type,
         do_recode = isTRUE(recode_missing),
-        dst_path = out_path,
+        dst_path = kit_clean_path(out_path),
         lib_paths = .libPaths()
       ),
+      env = kit_callr_env(),
       timeout = 90
     )
 

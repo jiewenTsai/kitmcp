@@ -1,46 +1,131 @@
 # Guardrails: status state machine, error sanitizer, minimum cell size gate, provenance footer
 
+kit_ensure_utf8_locale <- function() {
+  cur <- tryCatch(Sys.getlocale("LC_CTYPE"), error = function(e) "")
+  if (grepl("utf-?8", cur, ignore.case = TRUE)) {
+    return(invisible(cur))
+  }
+  cands <- if (.Platform$OS.type == "windows") {
+    c("Chinese (Traditional)_Taiwan.utf8", "English_United States.utf8", ".UTF-8")
+  } else {
+    c("en_US.UTF-8", "C.UTF-8", "zh_TW.UTF-8", "UTF-8")
+  }
+  for (loc in cands) {
+    res <- suppressWarnings(tryCatch(Sys.setlocale("LC_CTYPE", loc), error = function(e) ""))
+    if (nzchar(res) && grepl("utf-?8", res, ignore.case = TRUE)) {
+      return(invisible(res))
+    }
+  }
+  invisible(cur)
+}
+
+kit_callr_env <- function(extra = NULL) {
+  ev <- Sys.getenv()
+  if (.Platform$OS.type != "windows") {
+    lang_val <- if ("LANG" %in% names(ev)) ev[["LANG"]] else ""
+    lc_val <- if ("LC_CTYPE" %in% names(ev)) ev[["LC_CTYPE"]] else ""
+    if (!grepl("utf-?8", lang_val, ignore.case = TRUE)) {
+      ev[["LANG"]] <- "en_US.UTF-8"
+    }
+    if (!grepl("utf-?8", lc_val, ignore.case = TRUE)) {
+      ev[["LC_CTYPE"]] <- "en_US.UTF-8"
+    }
+  }
+  if (!is.null(extra) && length(extra) > 0L) {
+    for (nm in names(extra)) ev[[nm]] <- extra[[nm]]
+  }
+  ev
+}
+
+kit_mark_utf8 <- function(x) {
+  if (is.null(x) || !is.character(x) || length(x) == 0L) return(x)
+  out <- x
+  for (i in seq_along(out)) {
+    s <- out[[i]]
+    if (is.na(s) || !nzchar(s)) next
+    if (identical(Encoding(s), "unknown") && isTRUE(validUTF8(s))) {
+      raw_b <- charToRaw(s)
+      if (any(raw_b > as.raw(0x7f))) {
+        Encoding(s) <- "UTF-8"
+      }
+    }
+    out[[i]] <- enc2utf8(s)
+  }
+  out
+}
+
+kit_clean_path <- function(path) {
+  if (is.null(path) || !is.character(path) || length(path) != 1L || is.na(path) || !nzchar(path)) {
+    return(path)
+  }
+  kit_ensure_utf8_locale()
+  p <- kit_mark_utf8(path)
+  p <- path.expand(p)
+  # On macOS, handle NFC vs NFD mismatch if the literal form does not exist on disk
+  if (identical(Sys.info()[["sysname"]], "Darwin") && !file.exists(p) && !dir.exists(p)) {
+    p_nfd <- suppressWarnings(tryCatch(iconv(p, from = "UTF-8", to = "UTF-8-MAC"), error = function(e) NA_character_))
+    if (!is.na(p_nfd) && (file.exists(p_nfd) || dir.exists(p_nfd))) {
+      p <- p_nfd
+    } else {
+      p_nfc <- suppressWarnings(tryCatch(iconv(p, from = "UTF-8-MAC", to = "UTF-8"), error = function(e) NA_character_))
+      if (!is.na(p_nfc) && (file.exists(p_nfc) || dir.exists(p_nfc))) {
+        p <- p_nfc
+      }
+    }
+  }
+  norm <- normalizePath(p, winslash = "/", mustWork = FALSE)
+  kit_mark_utf8(norm)
+}
+
+kit_path_compare_key <- function(path) {
+  norm <- sub("/+$", "", kit_clean_path(path))
+  if (identical(Sys.info()[["sysname"]], "Darwin")) {
+    nfc <- suppressWarnings(tryCatch(iconv(norm, from = "UTF-8-MAC", to = "UTF-8"), error = function(e) NA_character_))
+    if (!is.na(nfc) && nzchar(nfc)) norm <- nfc
+  }
+  if (.Platform$OS.type == "windows") {
+    norm <- tolower(norm)
+  }
+  norm
+}
+
 encode_file_uri <- function(path) {
-  norm <- sub("^/+", "", normalizePath(path, winslash = "/", mustWork = FALSE))
+  norm <- sub("^/+", "", kit_clean_path(path))
   parts <- strsplit(norm, "/", fixed = TRUE)[[1L]]
   enc_parts <- vapply(parts, function(seg) {
-    if (grepl("^[A-Za-z]:$", seg)) seg else utils::URLencode(seg, reserved = FALSE)
+    if (grepl("^[A-Za-z]:$", seg)) seg else utils::URLencode(enc2utf8(seg), reserved = FALSE)
   }, character(1))
   paste0("file:///", paste(enc_parts, collapse = "/"))
 }
 
 kit_allowed_roots <- function(allow_artifact_dir = TRUE) {
   roots <- character(0)
-  env_root <- Sys.getenv("KITMCP_ROOT", unset = "")
+  env_root <- kit_mark_utf8(Sys.getenv("KITMCP_ROOT", unset = ""))
   if (nzchar(env_root)) {
-    roots <- c(roots, normalizePath(env_root, winslash = "/", mustWork = FALSE))
+    roots <- c(roots, kit_clean_path(env_root))
   } else {
-    roots <- c(roots, normalizePath(getwd(), winslash = "/", mustWork = FALSE))
+    roots <- c(roots, kit_clean_path(getwd()))
   }
   if (isTRUE(allow_artifact_dir)) {
     roots <- c(
       roots,
-      normalizePath(tempdir(), winslash = "/", mustWork = FALSE),
-      normalizePath(kit_artifact_dir(NULL), winslash = "/", mustWork = FALSE)
+      kit_clean_path(tempdir()),
+      kit_clean_path(kit_artifact_dir(NULL))
     )
-    cache_dir <- Sys.getenv("KITMCP_CACHE_DIR", unset = "")
+    cache_dir <- kit_mark_utf8(Sys.getenv("KITMCP_CACHE_DIR", unset = ""))
     if (nzchar(cache_dir)) {
-      roots <- c(roots, normalizePath(cache_dir, winslash = "/", mustWork = FALSE))
+      roots <- c(roots, kit_clean_path(cache_dir))
     }
   }
   unique(sub("/+$", "", roots))
 }
 
 is_path_allowed <- function(path, allow_artifact_dir = TRUE) {
-  if (is.null(path) || !is.character(path) || length(path) != 1L || !nzchar(path)) {
+  if (is.null(path) || !is.character(path) || length(path) != 1L || is.na(path) || !nzchar(path)) {
     return(FALSE)
   }
-  norm_p <- sub("/+$", "", normalizePath(path, winslash = "/", mustWork = FALSE))
-  roots <- kit_allowed_roots(allow_artifact_dir = allow_artifact_dir)
-  if (.Platform$OS.type == "windows") {
-    norm_p <- tolower(norm_p)
-    roots <- tolower(roots)
-  }
+  norm_p <- kit_path_compare_key(path)
+  roots <- vapply(kit_allowed_roots(allow_artifact_dir = allow_artifact_dir), kit_path_compare_key, character(1))
   any(vapply(roots, function(r) {
     identical(norm_p, r) || startsWith(norm_p, paste0(r, "/"))
   }, logical(1)))

@@ -221,7 +221,12 @@ ktv_mcp_entry <- function(lib_paths = NULL, workspace = NULL, rscript = ktv_curr
     args = c("--vanilla", "--slave", "-e", expr)
   )
   if (!is.null(workspace) && nzchar(workspace)) {
-    entry$env <- list(KITMCP_ROOT = normalizePath(workspace, winslash = "/", mustWork = FALSE))
+    entry$env <- list(KITMCP_ROOT = kit_clean_path(workspace))
+  }
+  if (.Platform$OS.type != "windows") {
+    if (is.null(entry$env)) entry$env <- list()
+    entry$env$LANG <- "en_US.UTF-8"
+    entry$env$LC_CTYPE <- "en_US.UTF-8"
   }
   entry
 }
@@ -237,13 +242,14 @@ ktv_toml_section_block <- function(entry) {
     sprintf('command = "%s"', ktv_toml_escape(entry$command)),
     sprintf('args = ["--vanilla", "--slave", "-e", "%s"]', ktv_toml_escape(entry$args[4L]))
   )
-  if (!is.null(entry$env) && !is.null(entry$env$KITMCP_ROOT)) {
-    lines <- c(
-      lines,
-      "",
-      "[mcp_servers.kitmcp.env]",
-      sprintf('KITMCP_ROOT = "%s"', ktv_toml_escape(entry$env$KITMCP_ROOT))
-    )
+  if (!is.null(entry$env) && length(entry$env) > 0L) {
+    lines <- c(lines, "", "[mcp_servers.kitmcp.env]")
+    for (nm in names(entry$env)) {
+      val <- entry$env[[nm]]
+      if (!is.null(val) && nzchar(as.character(val))) {
+        lines <- c(lines, sprintf('%s = "%s"', nm, ktv_toml_escape(as.character(val))))
+      }
+    }
   }
   lines
 }

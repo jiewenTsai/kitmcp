@@ -32,9 +32,9 @@ save_artifact_index <- function() {
 }
 
 kit_artifact_dir <- function(out_dir = NULL) {
-  d <- if (!is.null(out_dir) && nzchar(out_dir)) out_dir else file.path(tempdir(), "kitmcp_artifacts")
+  d <- if (!is.null(out_dir) && nzchar(out_dir)) kit_clean_path(out_dir) else file.path(tempdir(), "kitmcp_artifacts")
   dir.create(d, showWarnings = FALSE, recursive = TRUE)
-  normalizePath(d, winslash = "/", mustWork = FALSE)
+  kit_clean_path(d)
 }
 
 next_artifact_path <- function(dest_dir, prefix, ext = "csv") {
@@ -50,7 +50,7 @@ register_artifact <- function(path, kind, meta = list()) {
   aid <- sprintf("art_%s_%04d", kind, .kitmcp_env$counter)
   .kitmcp_env$artifacts[[aid]] <- list(
     artifact_id = aid,
-    path = normalizePath(path, winslash = "/", mustWork = FALSE),
+    path = kit_clean_path(path),
     kind = kind,
     meta = meta,
     created_at = format(Sys.time(), "%Y-%m-%d %H:%M:%S")
@@ -65,10 +65,11 @@ resolve_artifact <- function(id_or_path) {
   if (!is.null(.kitmcp_env$artifacts[[id_or_path]])) {
     return(.kitmcp_env$artifacts[[id_or_path]])
   }
-  if (file.exists(id_or_path)) {
+  p <- kit_clean_path(id_or_path)
+  if (file.exists(p)) {
     return(list(
       artifact_id = NULL,
-      path = normalizePath(id_or_path, winslash = "/", mustWork = FALSE),
+      path = p,
       kind = "external_file",
       meta = list()
     ))
@@ -88,5 +89,5 @@ write_repro_script <- function(code_lines, out_dir = NULL, prefix = "kit_script"
   d <- kit_artifact_dir(out_dir)
   p <- next_artifact_path(d, prefix, ext)
   writeLines(enc2utf8(code_lines), p, useBytes = TRUE)
-  normalizePath(p, winslash = "/", mustWork = FALSE)
+  kit_clean_path(p)
 }

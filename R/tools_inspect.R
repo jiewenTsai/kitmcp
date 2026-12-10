@@ -6,6 +6,7 @@ kit_inspect_dir <- function(path,
                             max_full_read_mb = 50,
                             deep_scan = FALSE,
                             max_cols_preview = 30L) {
+  path <- kit_clean_path(path)
   if (!is_path_allowed(path)) {
     return(kit_result(
       status = "blocked",
@@ -27,6 +28,14 @@ kit_inspect_dir <- function(path,
     res <- callr::r(
       function(target_dir, max_mb, do_deep, max_cprev, lib_paths) {
         .libPaths(lib_paths)
+        if (!grepl("utf-?8", tryCatch(Sys.getlocale("LC_CTYPE"), error = function(e) ""), ignore.case = TRUE)) {
+          locs <- if (.Platform$OS.type == "windows") c("Chinese (Traditional)_Taiwan.utf8", "English_United States.utf8", ".UTF-8") else c("en_US.UTF-8", "C.UTF-8", "zh_TW.UTF-8", "UTF-8")
+          for (loc in locs) {
+            r_loc <- suppressWarnings(tryCatch(Sys.setlocale("LC_CTYPE", loc), error = function(e) ""))
+            if (nzchar(r_loc) && grepl("utf-?8", r_loc, ignore.case = TRUE)) break
+          }
+        }
+        target_dir <- enc2utf8(target_dir)
         fs <- list.files(target_dir, pattern = "\\.(sav|csv)$", full.names = TRUE, ignore.case = TRUE)
         if (length(fs) == 0L) {
           return(list(files = list(), families = character(0), file_errors = character(0)))
@@ -129,12 +138,13 @@ kit_inspect_dir <- function(path,
         list(files = info_list, families = fams, file_errors = file_errors)
       },
       args = list(
-        target_dir = normalizePath(path, winslash = "/"),
+        target_dir = kit_clean_path(path),
         max_mb = max_full_read_mb,
         do_deep = isTRUE(deep_scan),
         max_cprev = max_cols_preview,
         lib_paths = .libPaths()
       ),
+      env = kit_callr_env(),
       timeout = 45
     )
 

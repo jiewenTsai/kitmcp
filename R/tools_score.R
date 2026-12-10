@@ -38,6 +38,16 @@ kit_score_wle <- function(artifact_id_or_path,
     res <- callr::r(
       function(src_path, id_c, wave_c, it_cols, dst_wide, dst_agg, lib_paths) {
         .libPaths(lib_paths)
+        if (!grepl("utf-?8", tryCatch(Sys.getlocale("LC_CTYPE"), error = function(e) ""), ignore.case = TRUE)) {
+          locs <- if (.Platform$OS.type == "windows") c("Chinese (Traditional)_Taiwan.utf8", "English_United States.utf8", ".UTF-8") else c("en_US.UTF-8", "C.UTF-8", "zh_TW.UTF-8", "UTF-8")
+          for (loc in locs) {
+            r_loc <- suppressWarnings(tryCatch(Sys.setlocale("LC_CTYPE", loc), error = function(e) ""))
+            if (nzchar(r_loc) && grepl("utf-?8", r_loc, ignore.case = TRUE)) break
+          }
+        }
+        src_path <- enc2utf8(src_path)
+        dst_wide <- enc2utf8(dst_wide)
+        dst_agg <- enc2utf8(dst_agg)
         suppressPackageStartupMessages(loadNamespace("kits"))
 
         ext <- tolower(tools::file_ext(src_path))
@@ -261,14 +271,15 @@ kit_score_wle <- function(artifact_id_or_path,
         )
       },
       args = list(
-        src_path = ref$path,
+        src_path = kit_clean_path(ref$path),
         id_c = id_col,
         wave_c = wave_col,
         it_cols = as.character(items),
-        dst_wide = wle_wide_path,
-        dst_agg = agg_plot_path,
+        dst_wide = kit_clean_path(wle_wide_path),
+        dst_agg = kit_clean_path(agg_plot_path),
         lib_paths = .libPaths()
       ),
+      env = kit_callr_env(),
       timeout = 120
     )
 
