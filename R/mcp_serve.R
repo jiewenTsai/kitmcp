@@ -1,4 +1,4 @@
-# MCP stdio server (11 tools) + cross-platform Win/Mac/Ubuntu config & doctor
+# MCP stdio server (12 tools) + cross-platform Win/Mac/Ubuntu config & doctor
 
 kit_mcp_tool_specs <- function() {
   list(
@@ -202,6 +202,35 @@ kit_mcp_tool_specs <- function() {
         ),
         required = list("artifact_id_or_path", "models")
       )
+    ),
+    list(
+      name = "kit_sem_run",
+      description = "Fit one or more lavaan SEM/CFA/LGM/RI-CLPM models with token-minimal Markdown summaries by default: returns side-by-side fit indices, key parameters only (regressions, latent means, latent variances/covariances, defined params), factor loading summary ranges, automatic anomaly alerts (non-convergence, Heywood negative variances, low loadings < 0.40), and saves the full parameter table to a local CSV artifact.",
+      inputSchema = list(
+        type = "object",
+        properties = list(
+          artifact_id_or_path = list(type = "string", description = "Dataset file path (.csv/.sav) or opaque artifact_id."),
+          models = list(
+            type = "array",
+            description = "Array of SEM model objects, each with name and lavaan syntax.",
+            items = list(
+              type = "object",
+              properties = list(
+                name = list(type = "string"),
+                syntax = list(type = "string")
+              ),
+              required = list("name", "syntax")
+            )
+          ),
+          estimator = list(type = "string", description = "lavaan estimator (default 'MLR')."),
+          missing = list(type = "string", description = "Missing data handling: 'fiml' (default) or 'listwise'."),
+          recode_missing = list(type = "boolean", description = "Recode KIT missing codes (7777/8888/9995/9996/9999) to NA (default TRUE)."),
+          include_loadings = list(type = "string", enum = list("summary", "full"), description = "Default 'summary' (compact std.all min-max per factor) to save tokens; 'full' lists every loading."),
+          save_full_csv = list(type = "boolean", description = "Save full parameterEstimates() table to local CSV artifact (default TRUE)."),
+          out_dir = list(type = "string", description = "Optional output directory for full CSV artifact.")
+        ),
+        required = list("artifact_id_or_path", "models")
+      )
     )
   )
 }
@@ -330,6 +359,18 @@ kit_mcp_dispatch <- function(tool_name, args) {
       additional_fit_measures = if (!is.null(args$additional_fit_measures)) isTRUE(args$additional_fit_measures) else TRUE,
       path_plot = isTRUE(args$path_plot),
       recode_missing = if (!is.null(args$recode_missing)) isTRUE(args$recode_missing) else TRUE
+    ))
+  }
+  if (tool_name == "kit_sem_run") {
+    return(kit_sem_run(
+      artifact_id_or_path = args$artifact_id_or_path,
+      models = args$models,
+      estimator = if (!is.null(args$estimator)) args$estimator else "MLR",
+      missing = if (!is.null(args$missing)) args$missing else "fiml",
+      recode_missing = if (!is.null(args$recode_missing)) isTRUE(args$recode_missing) else TRUE,
+      include_loadings = if (!is.null(args$include_loadings)) args$include_loadings else "summary",
+      save_full_csv = if (!is.null(args$save_full_csv)) isTRUE(args$save_full_csv) else TRUE,
+      out_dir = args$out_dir
     ))
   }
   kit_result(status = "blocked", blocked_reasons = paste("Unknown tool:", tool_name), source_tool = "kitmcp::mcp_serve")
@@ -565,6 +606,21 @@ kit_mcp_serve <- function(engine = c("auto", "mcptools", "builtin")) {
         additional_fit_measures = ellmer::type_boolean("Include additional fit measures", required = FALSE),
         path_plot = ellmer::type_boolean("Enable JASP path plot", required = FALSE),
         recode_missing = ellmer::type_boolean("Recode KIT missing codes to NA", required = FALSE)
+      ),
+      ellmer::tool(
+        safe_wrap(kit_sem_run),
+        "Fit one or more lavaan SEM/CFA/LGM/RI-CLPM models with token-minimal key-parameter Markdown summaries, automatic anomaly alerts, and full CSV export.",
+        artifact_id_or_path = ellmer::type_string("Dataset file path (.csv/.sav) or artifact_id"),
+        models = ellmer::type_array(ellmer::type_object(
+          name = ellmer::type_string("Model name"),
+          syntax = ellmer::type_string("lavaan model syntax")
+        )),
+        estimator = ellmer::type_string("lavaan estimator (default MLR)", required = FALSE),
+        missing = ellmer::type_string("Missing handling: fiml or listwise", required = FALSE),
+        recode_missing = ellmer::type_boolean("Recode KIT missing codes to NA", required = FALSE),
+        include_loadings = ellmer::type_string("summary (default) or full", required = FALSE),
+        save_full_csv = ellmer::type_boolean("Save full parameter table to local CSV", required = FALSE),
+        out_dir = ellmer::type_string("Optional output directory", required = FALSE)
       )
     )
     return(mcptools::mcp_server(tools = tools))
