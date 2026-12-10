@@ -1,0 +1,81 @@
+library(testthat)
+library(kitmcp)
+
+test_that("3-tier package registry contains core and all approved optional packages", {
+  core <- kit_core_packages()
+  opt <- kit_optional_packages()
+  all_allowed <- kit_allowed_packages(include_optional = TRUE)
+  core_only <- kit_allowed_packages(include_optional = FALSE)
+
+  expect_true(all(c("kits", "lavaan", "ggplot2", "haven", "base") %in% core))
+  expect_equal(core, core_only)
+
+  expected_opt <- c(
+    "lme4", "lmerTest", "glmmTMB",
+    "survey", "mice",
+    "semTools", "tidySEM", "mxsem",
+    "mclust", "tidyLPA", "poLCA",
+    "emmeans", "broom", "broom.mixed", "performance",
+    "mgcv", "RTMB",
+    "rstan", "cmdstanr", "brms", "rjags", "R2jags",
+    "mirt", "TAM", "psychotools", "dexter", "eRm", "cNORM"
+  )
+  expect_true(all(expected_opt %in% opt$package))
+  expect_true(all(expected_opt %in% all_allowed))
+  expect_false("ltm" %in% all_allowed)
+})
+
+test_that("kit_check_packages normalizes jags/r2jags aliases and separates tiers", {
+  res <- kit_check_packages(c("kits", "jags", "r2jags"))
+  expect_true("rjags" %in% res$data$packages)
+  expect_true("R2jags" %in% res$data$packages)
+  expect_equal(length(res$data$external_packages), 0L)
+  expect_true(nzchar(res$data$summary_table_md))
+})
+
+test_that("kit_install_package enforces whitelist and explicit user consent", {
+  # Unlisted external package is ALWAYS blocked even if user_confirmed = TRUE
+  r_bad <- kit_install_package(c("nonexistentUnlistedPkgXYZ"), user_confirmed = TRUE, dry_run = TRUE)
+  expect_equal(r_bad$status, "blocked")
+  expect_true("nonexistentUnlistedPkgXYZ" %in% r_bad$data$unlisted_packages)
+
+  # Already-installed core package returns ok with consent_required = FALSE
+  r_core <- kit_install_package(c("stats"), user_confirmed = FALSE)
+  expect_equal(r_core$status, "ok")
+  expect_false(isTRUE(r_core$data$consent_required))
+  expect_true("stats" %in% r_core$data$already_installed)
+
+  # Find at least one optional package not installed on this machine (or test dry_run logic)
+  opt_pkgs <- kit_optional_packages()$package
+  uninstalled <- opt_pkgs[!vapply(opt_pkgs, function(p) nzchar(system.file(package = p)), logical(1))]
+  if (length(uninstalled) > 0L) {
+    target <- uninstalled[1L]
+    r_ask <- kit_install_package(target, user_confirmed = FALSE)
+    expect_equal(r_ask$status, "warning")
+    expect_true(isTRUE(r_ask$data$consent_required))
+    expect_true(target %in% r_ask$data$missing_packages)
+    expect_true(grepl(target, r_ask$data$consent_prompt, fixed = TRUE))
+    expect_true(nzchar(r_ask$reproducible_r_code))
+
+    r_dry <- kit_install_package(target, user_confirmed = TRUE, dry_run = TRUE)
+    expect_equal(r_dry$status, "ok")
+    expect_true(isTRUE(r_dry$data$dry_run))
+    expect_false(isTRUE(r_dry$data$consent_required))
+  }
+
+  # cmdstanr auto-includes stan-dev r-universe repo when missing
+  if (!nzchar(system.file(package = "cmdstanr"))) {
+    r_cs <- kit_install_package("cmdstanr", user_confirmed = FALSE)
+    expect_true("https://stan-dev.r-universe.dev" %in% r_cs$data$repos)
+  }
+})
+
+test_that("kit_install_package is registered in MCP tool specs and dispatch", {
+  specs <- kitmcp:::kit_mcp_tool_specs()
+  tool_names <- vapply(specs, function(s) s$name, character(1))
+  expect_true("kit_install_package" %in% tool_names)
+
+  r_disp <- kitmcp:::kit_mcp_dispatch("kit_install_package", list(packages = list("stats"), user_confirmed = FALSE))
+  expect_equal(r_disp$status, "ok")
+  expect_true(grepl("kit_install_package", r_disp$provenance_footer, fixed = TRUE))
+})

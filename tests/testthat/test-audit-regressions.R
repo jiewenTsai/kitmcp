@@ -151,18 +151,18 @@ test_that("Audit Fix 6: Workspace path sandbox, per-wave n >= 10 gate, regex saf
   expect_true(jsonlite::validate(cfg))
 })
 
-test_that("Audit Fix 7: Soft package guardrail blocks TAM by default and warns on explicit override", {
+test_that("Audit Fix 7: Soft package guardrail blocks unlisted external packages by default and warns on explicit override", {
   r_ok <- kit_check_packages(c("kits", "lavaan", "ggplot2"))
   expect_equal(r_ok$status, "ok")
 
-  r_blk <- kit_check_packages(c("TAM", "kits"), allow_external = FALSE)
+  r_blk <- kit_check_packages(c("ltm", "kits"), allow_external = FALSE)
   expect_equal(r_blk$status, "blocked")
-  expect_true(grepl("TAM", r_blk$blocked_reasons[1], fixed = TRUE))
+  expect_true(grepl("ltm", r_blk$blocked_reasons[1], fixed = TRUE))
   expect_true(grepl("kits", r_blk$blocked_reasons[1], fixed = TRUE))
 
-  r_ovr <- kit_check_packages(c("TAM"), allow_external = TRUE)
+  r_ovr <- kit_check_packages(c("ltm"), allow_external = TRUE)
   expect_equal(r_ovr$status, "warning")
-  expect_true(grepl("TAM", r_ovr$provenance_footer, fixed = TRUE))
+  expect_true(grepl("ltm", r_ovr$provenance_footer, fixed = TRUE))
 })
 
 test_that("Audit Fix 8: Full 2,603-item KIT codebook loads and enforces token-safe pagination", {

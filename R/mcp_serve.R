@@ -1,4 +1,4 @@
-# MCP stdio server (9 tools) + cross-platform Win/Mac/Ubuntu config & doctor
+# MCP stdio server (10 tools) + cross-platform Win/Mac/Ubuntu config & doctor
 
 kit_mcp_tool_specs <- function() {
   list(
@@ -156,6 +156,19 @@ kit_mcp_tool_specs <- function() {
         ),
         required = list("artifact_id_or_path", "items", "group_col")
       )
+    ),
+    list(
+      name = "kit_install_package",
+      description = "Check install status of kitmcp whitelisted on-demand R packages (lme4, lmerTest, glmmTMB, survey, mice, semTools, tidySEM, mxsem, mclust, tidyLPA, poLCA, emmeans, broom, broom.mixed, performance, mgcv, RTMB, rstan, cmdstanr, brms, rjags, R2jags, mirt, TAM, psychotools, dexter, eRm, cNORM) and install them ONLY after explicit user consent (user_confirmed = TRUE). Refuses unlisted packages.",
+      inputSchema = list(
+        type = "object",
+        properties = list(
+          packages = list(type = "array", items = list(type = "string"), description = "One or more R package names to check or install."),
+          user_confirmed = list(type = "boolean", description = "Must be FALSE when checking status; set TRUE ONLY after the user explicitly agrees to install the missing whitelisted package(s)."),
+          repos = list(type = "array", items = list(type = "string"), description = "Optional custom repository URLs.")
+        ),
+        required = list("packages")
+      )
     )
   )
 }
@@ -264,6 +277,13 @@ kit_mcp_dispatch <- function(tool_name, args) {
       out_dir = args$out_dir
     ))
   }
+  if (tool_name == "kit_install_package") {
+    return(kit_install_package(
+      packages = unlist(args$packages),
+      user_confirmed = isTRUE(args$user_confirmed),
+      repos = if (!is.null(args$repos)) unlist(args$repos) else NULL
+    ))
+  }
   kit_result(status = "blocked", blocked_reasons = paste("Unknown tool:", tool_name), source_tool = "kitmcp::mcp_serve")
 }
 
@@ -310,8 +330,9 @@ kit_mcp_serve_builtin <- function() {
             "(2) warnings or blocked_reasons if any, ",
             "(3) reproducible_r_code or lavaan_syntax if returned, and ",
             "(4) ALWAYS copy the exact provenance_footer string verbatim onto the very last line of your reply. ",
-            "Soft package policy: ALWAYS prefer kitmcp tools and kitverse/kitmcp dependencies (kits, kitJoin, kitsUI, lavaan, haven, ggplot2). ",
-            "Do NOT invoke external R packages (such as TAM, mirt, eRm) on your own; warn the user first and only proceed if they explicitly insist, with a disclaimer that results are not guaranteed to match kitverse expectations. ",
+            "3-tier package policy: (1) Core first: ALWAYS prefer kitmcp tools and kitverse core (kits, kitJoin, kitsUI, lavaan, haven, ggplot2, base R). ",
+            "(2) Approved on-demand whitelist (not pre-installed: lme4, lmerTest, glmmTMB, survey, mice, semTools, tidySEM, mxsem, mclust, tidyLPA, poLCA, emmeans, broom, broom.mixed, performance, mgcv, RTMB, rstan, cmdstanr, brms, rjags, R2jags, mirt, TAM, psychotools, dexter, eRm, cNORM): when an analysis needs one of these, first check with kit_install_package(packages=..., user_confirmed=FALSE); if not installed, ask the user for explicit consent before calling kit_install_package(packages=..., user_confirmed=TRUE) and completing the analysis. For standard KIT PCM/WLE workflows, still prefer kits over mirt/TAM/psychotools/dexter/eRm. ",
+            "(3) Unlisted external packages (e.g., ltm, sirt): do NOT invoke on your own; warn the user first and only proceed if they explicitly insist, with a disclaimer that results are not guaranteed to match kitverse expectations. ",
             "SI correction defaults: use one of two canonical pairs -- (1) 'wle_bechger' (WLE + Bechger reliability) or (2) 'sum_omega' (Sum score + McDonald's omega) -- unless the user explicitly asks for a custom pairing."
           )
         )
@@ -469,6 +490,13 @@ kit_mcp_serve <- function(engine = c("auto", "mcptools", "builtin")) {
         wave = ellmer::type_string("Optional single wave filter", required = FALSE),
         already_reverse_coded = ellmer::type_boolean("Set TRUE only after reversing reverse-coded items", required = FALSE),
         out_dir = ellmer::type_string("Optional output directory", required = FALSE)
+      ),
+      ellmer::tool(
+        safe_wrap(kit_install_package),
+        "Check or install approved kitmcp on-demand whitelisted R packages ONLY after explicit user consent (user_confirmed = TRUE).",
+        packages = ellmer::type_array(ellmer::type_string()),
+        user_confirmed = ellmer::type_boolean("Set FALSE to check status; set TRUE only after explicit user consent", required = FALSE),
+        repos = ellmer::type_array(ellmer::type_string(), required = FALSE)
       )
     )
     return(mcptools::mcp_server(tools = tools))

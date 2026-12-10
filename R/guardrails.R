@@ -154,74 +154,257 @@ sanitize_error <- function(err, code = "ERR_INTERNAL", log_dir = tempdir()) {
   )
 }
 
-kit_allowed_packages <- function() {
+kit_core_packages <- function() {
   c(
-    # Base R
-    "base", "stats", "utils", "tools", "graphics", "grDevices", "methods", "datasets",
+    # Base R & recommended
+    "base", "stats", "utils", "tools", "graphics", "grDevices", "methods", "datasets", "mgcv",
     # kitverse core
     "kitverse", "kits", "kitJoin", "kitsUI", "kitDesign", "kitmcp",
     # kitverse / kitmcp direct & suggested ecosystem
     "lavaan", "haven", "ggplot2", "jsonlite", "callr",
     "dplyr", "tidyr", "tibble", "readr", "readxl", "purrr", "labelled",
-    "psych", "patchwork", "plotly", "bslib", "shiny", "RTMB", "psychotools",
+    "psych", "patchwork", "plotly", "bslib", "shiny",
     "rlang", "vctrs", "cli", "ragg", "systemfonts", "zip", "ellmer", "mcptools"
   )
 }
 
-kit_check_packages <- function(packages, allow_external = FALSE) {
+kit_optional_packages <- function() {
+  data.frame(
+    package = c(
+      "lme4", "lmerTest", "glmmTMB",
+      "survey", "mice",
+      "semTools", "tidySEM", "mxsem",
+      "mclust", "tidyLPA", "poLCA",
+      "emmeans", "broom", "broom.mixed", "performance",
+      "mgcv", "RTMB",
+      "rstan", "cmdstanr", "brms", "rjags", "R2jags",
+      "mirt", "TAM", "psychotools", "dexter", "eRm", "cNORM"
+    ),
+    category = c(
+      "HLM/LMM", "HLM/LMM", "GLMM",
+      "Survey Weights", "Missing Data",
+      "SEM", "SEM", "SEM",
+      "LPA/LCA", "LPA/LCA", "LPA/LCA",
+      "Post-hoc/Tidiers", "Post-hoc/Tidiers", "Post-hoc/Tidiers", "Diagnostics",
+      "GAM", "Custom Psychometrics",
+      "Bayesian", "Bayesian", "Bayesian", "Bayesian", "Bayesian",
+      "Advanced IRT", "Advanced IRT", "Advanced IRT", "Advanced IRT", "Advanced IRT", "Norming"
+    ),
+    purpose = c(
+      "Linear and generalized linear mixed-effects models (HLM/LMM/GLMM)",
+      "Satterthwaite/Kenward-Roger p-values for lme4 linear mixed models",
+      "Generalized linear mixed models including zero-inflation and dispersion",
+      "Complex survey design and sampling weights analysis",
+      "Multiple imputation by chained equations for missing data",
+      "SEM measurement invariance, MI-SEM pooling, and reliability helpers",
+      "SEM, LPA, and longitudinal modeling workflow and visualization",
+      "SEM syntax interface powered by OpenMx",
+      "Latent profile analysis (LPA) and Gaussian mixture modeling",
+      "Tidy interface for Latent Profile Analysis (LPA)",
+      "Latent Class Analysis (LCA) for categorical indicators",
+      "Estimated marginal means and post-hoc contrasts",
+      "Tidy model summary tables",
+      "Tidy mixed-effects model summary tables",
+      "Model fit indices, ICC, and regression diagnostics",
+      "Generalized Additive Models (GAM) for nonlinear trajectories",
+      "Automatic differentiation custom statistical and psychometric models",
+      "Bayesian modeling via Stan (R interface)",
+      "Bayesian modeling via CmdStan (requires cmdstanr::install_cmdstan())",
+      "Bayesian multilevel and regression models via Stan",
+      "Bayesian MCMC interface to JAGS (requires system JAGS binary)",
+      "High-level R interface to JAGS (requires system JAGS binary)",
+      "Multidimensional / 2PL / GRM IRT (use kits first for standard KIT PCM/WLE)",
+      "Advanced / multidimensional Rasch & IRT (use kits first for standard KIT PCM/WLE)",
+      "Psychometric modeling infrastructure and Rasch/PCM tools (use kits first for standard KIT PCM/WLE)",
+      "Rasch/ENORM test data management and psychometrics (use kits first for standard KIT PCM/WLE)",
+      "Extended Rasch Modeling including CML PCM/RSM (use kits first for standard KIT PCM/WLE)",
+      "Continuous norming and developmental norm curves"
+    ),
+    repo = c(
+      rep("CRAN", 18L),
+      "https://stan-dev.r-universe.dev",
+      rep("CRAN", 9L)
+    ),
+    needs_toolchain = c(
+      rep(FALSE, 17L),
+      TRUE, TRUE, TRUE, TRUE, TRUE,
+      rep(FALSE, 6L)
+    ),
+    stringsAsFactors = FALSE
+  )
+}
+
+kit_normalize_package_names <- function(packages) {
   pkgs <- unique(trimws(as.character(packages)))
   pkgs <- pkgs[nzchar(pkgs)]
-  allowed <- kit_allowed_packages()
-  external <- setdiff(pkgs, allowed)
+  alias_map <- c(jags = "rjags", r2jags = "R2jags")
+  vapply(pkgs, function(p) {
+    low <- tolower(p)
+    if (low %in% names(alias_map)) alias_map[[low]] else p
+  }, character(1), USE.NAMES = FALSE)
+}
 
-  if (length(external) == 0L) {
-    return(kit_result(
-      status = "ok",
-      data = list(packages = I(pkgs), external_packages = I(character(0))),
-      source_tool = "kitmcp::kit_check_packages (\u5957\u4ef6\uff1abase)"
-    ))
-  }
-
-  irt_alt <- intersect(external, c("TAM", "mirt", "eRm", "ltm", "sirt"))
-  hint <- if (length(irt_alt) > 0L) {
-    sprintf(" Use kitverse's built-in 'kits' (or kitmcp::kit_score_wle) for IRT/PCM/WLE instead of %s.", paste(irt_alt, collapse = ", "))
+kit_allowed_packages <- function(include_optional = TRUE) {
+  if (isTRUE(include_optional)) {
+    unique(c(kit_core_packages(), kit_optional_packages()$package))
   } else {
-    ""
+    kit_core_packages()
+  }
+}
+
+kit_check_packages <- function(packages, allow_external = FALSE) {
+  pkgs <- kit_normalize_package_names(packages)
+  core <- kit_core_packages()
+  opt_tbl <- kit_optional_packages()
+  opt_names <- opt_tbl$package
+
+  in_core <- intersect(pkgs, core)
+  in_opt <- setdiff(intersect(pkgs, opt_names), core)
+  external <- setdiff(pkgs, union(core, opt_names))
+
+  is_installed <- function(p) nzchar(system.file(package = p))
+  opt_installed <- in_opt[vapply(in_opt, is_installed, logical(1))]
+  opt_missing <- setdiff(in_opt, opt_installed)
+
+  tier_of <- function(p) {
+    if (p %in% core) "core"
+    else if (p %in% opt_names) "optional"
+    else "external"
+  }
+  purpose_of <- function(p) {
+    idx <- match(p, opt_names)
+    if (!is.na(idx)) opt_tbl$purpose[idx]
+    else if (p %in% core) "Core kitverse/base R ecosystem"
+    else "Unlisted external package"
+  }
+  summary_df <- if (length(pkgs) > 0L) {
+    data.frame(
+      package = pkgs,
+      tier = vapply(pkgs, tier_of, character(1)),
+      installed = vapply(pkgs, is_installed, logical(1)),
+      purpose = vapply(pkgs, purpose_of, character(1)),
+      stringsAsFactors = FALSE
+    )
+  } else {
+    data.frame(package = character(0), tier = character(0), installed = logical(0), purpose = character(0), stringsAsFactors = FALSE)
+  }
+  summary_md <- format_md_table(summary_df)
+
+  irt_opt <- intersect(in_opt, c("mirt", "TAM", "psychotools", "dexter", "eRm"))
+  irt_advisory <- if (length(irt_opt) > 0L) {
+    sprintf(
+      "Note: %s is on the optional whitelist for advanced IRT (e.g., 2PL/GRM/multidimensional), but kitverse 'kits' (or kitmcp::kit_score_wle) remains the default for standard KIT PCM/WLE workflows.",
+      paste(irt_opt, collapse = ", ")
+    )
+  } else {
+    character(0)
   }
 
-  if (!isTRUE(allow_external)) {
+  # Tier 3: Unlisted external packages
+  if (length(external) > 0L) {
+    irt_alt <- intersect(external, c("ltm", "sirt"))
+    hint <- if (length(irt_alt) > 0L) {
+      sprintf(" Use kitverse's built-in 'kits' (or kitmcp::kit_score_wle) for IRT/PCM/WLE instead of %s.", paste(irt_alt, collapse = ", "))
+    } else {
+      ""
+    }
+    if (!isTRUE(allow_external)) {
+      return(kit_result(
+        status = "blocked",
+        data = list(
+          packages = I(pkgs),
+          core_packages = I(in_core),
+          optional_installed = I(opt_installed),
+          optional_missing = I(opt_missing),
+          external_packages = I(external),
+          allow_external_required = TRUE,
+          consent_required = length(opt_missing) > 0L,
+          summary_table_md = summary_md
+        ),
+        blocked_reasons = sprintf(
+          "Soft package guardrail: non-whitelisted external package(s) requested (%s).%s Prefer kitverse core or approved optional packages first; only proceed with allow_external = TRUE if the user explicitly insists.",
+          paste(external, collapse = ", "),
+          hint
+        ),
+        source_tool = "kitmcp::kit_check_packages (\u5957\u4ef6\uff1abase)"
+      ))
+    }
+
     return(kit_result(
-      status = "blocked",
+      status = "warning",
       data = list(
         packages = I(pkgs),
+        core_packages = I(in_core),
+        optional_installed = I(opt_installed),
+        optional_missing = I(opt_missing),
         external_packages = I(external),
-        allow_external_required = TRUE
+        override_approved = TRUE,
+        consent_required = length(opt_missing) > 0L,
+        summary_table_md = summary_md
       ),
-      blocked_reasons = sprintf(
-        "Soft package guardrail: non-kitverse/kitmcp package(s) requested (%s).%s Prefer kitverse/kitmcp dependencies first; only proceed with allow_external = TRUE if the user explicitly insists.",
-        paste(external, collapse = ", "),
-        hint
+      warnings = c(
+        sprintf(
+          "External non-whitelisted package(s) allowed by explicit override: %s. Results are not guaranteed to match kitverse/kits expectations.",
+          paste(external, collapse = ", ")
+        ),
+        irt_advisory
       ),
+      source_tool = "kitmcp::kit_check_packages (\u5957\u4ef6\uff1abase)",
+      disclaimer = sprintf(
+        "\u5df2\u653e\u884c\u975e\u767d\u540d\u55ae\u5916\u90e8\u5957\u4ef6\uff08%s\uff09\uff0c\u7121\u6cd5\u4fdd\u8b49\u6578\u503c\u8207\u91cf\u5c3a\u8207\u5de5\u4f5c\u574a\u9810\u671f\u4e00\u81f4\u3002",
+        paste(external, collapse = ", ")
+      )
+    ))
+  }
+
+  # Tier 2: Approved optional whitelist packages that are not yet installed -> ask user consent
+  if (length(opt_missing) > 0L) {
+    tc_pkgs <- opt_missing[opt_tbl$needs_toolchain[match(opt_missing, opt_names)]]
+    warns <- c(
+      sprintf(
+        "Optional whitelisted package(s) not installed: %s. Ask the user for consent before calling kit_install_package(..., user_confirmed = TRUE).",
+        paste(opt_missing, collapse = ", ")
+      ),
+      if (length(tc_pkgs) > 0L) sprintf(
+        "System prerequisite notice: %s may require a C++ compiler toolchain (Rtools/Xcode) or external binary (CmdStan/JAGS).",
+        paste(tc_pkgs, collapse = ", ")
+      ) else character(0),
+      irt_advisory
+    )
+    return(kit_result(
+      status = "warning",
+      data = list(
+        packages = I(pkgs),
+        core_packages = I(in_core),
+        optional_installed = I(opt_installed),
+        optional_missing = I(opt_missing),
+        external_packages = I(character(0)),
+        consent_required = TRUE,
+        consent_prompt = sprintf(
+          "\u8981\u505a\u9019\u9805\u5206\u6790\uff0c\u6211\u5011\u9700\u8981\u5b89\u88dd\u767d\u540d\u55ae\u5957\u4ef6\uff1a%s\uff0c\u8acb\u554f\u662f\u5426\u540c\u610f\u5b89\u88dd\uff1f",
+          paste(opt_missing, collapse = ", ")
+        ),
+        summary_table_md = summary_md
+      ),
+      warnings = warns,
       source_tool = "kitmcp::kit_check_packages (\u5957\u4ef6\uff1abase)"
     ))
   }
 
+  # All requested packages are core or already-installed optional whitelist
   kit_result(
-    status = "warning",
+    status = "ok",
     data = list(
       packages = I(pkgs),
-      external_packages = I(external),
-      override_approved = TRUE
+      core_packages = I(in_core),
+      optional_installed = I(opt_installed),
+      optional_missing = I(character(0)),
+      external_packages = I(character(0)),
+      consent_required = FALSE,
+      summary_table_md = summary_md
     ),
-    warnings = sprintf(
-      "External non-kitverse package(s) allowed by explicit override: %s. Results are not guaranteed to match kitverse/kits expectations.",
-      paste(external, collapse = ", ")
-    ),
-    source_tool = "kitmcp::kit_check_packages (\u5957\u4ef6\uff1abase)",
-    disclaimer = sprintf(
-      "\u5df2\u653e\u884c\u975e kitverse/kitmcp \u9810\u8a2d\u5957\u4ef6\uff08%s\uff09\uff0c\u7121\u6cd5\u4fdd\u8b49\u6578\u503c\u8207\u91cf\u5c3a\u8207\u5de5\u4f5c\u574a\u9810\u671f\u4e00\u81f4\u3002",
-      paste(external, collapse = ", ")
-    )
+    warnings = irt_advisory,
+    source_tool = "kitmcp::kit_check_packages (\u5957\u4ef6\uff1abase)"
   )
 }
 
