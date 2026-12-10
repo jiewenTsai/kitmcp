@@ -1,5 +1,161 @@
 # Whitelisted on-demand package checker & consent-gated installer (MCP tool)
 
+kit_default_pkg_repos <- function(missing_pkgs = character(0), repos = NULL) {
+  if (!is.null(repos) && length(repos) > 0L) {
+    out <- as.character(repos)
+  } else {
+    custom_cran <- Sys.getenv("KITMCP_CRAN", unset = "")
+    if (!nzchar(custom_cran)) custom_cran <- Sys.getenv("KITVERSE_CRAN", unset = "")
+
+    if (nzchar(custom_cran)) {
+      out <- c(custom_cran, "https://cloud.r-project.org")
+    } else if (.Platform$OS.type == "windows") {
+      out <- c("https://packagemanager.posit.co/cran/latest", "https://cloud.r-project.org")
+    } else if (identical(Sys.info()[["sysname"]], "Linux") && file.exists("/etc/os-release")) {
+      rel <- tryCatch(readLines("/etc/os-release", warn = FALSE), error = function(e) character(0))
+      id <- gsub("\"", "", sub("^ID=", "", grep("^ID=", rel, value = TRUE)[1L]))
+      codename <- sub("^VERSION_CODENAME=", "", grep("^VERSION_CODENAME=", rel, value = TRUE)[1L])
+      if (!is.na(id) && id %in% c("ubuntu", "debian") && !is.na(codename) && nzchar(codename)) {
+        out <- c(
+          paste0("https://packagemanager.posit.co/cran/__linux__/", codename, "/latest"),
+          "https://cloud.r-project.org"
+        )
+      } else {
+        out <- c("https://cloud.r-project.org", "https://cran.csie.ntu.edu.tw")
+      }
+    } else {
+      out <- c("https://cloud.r-project.org", "https://cran.csie.ntu.edu.tw")
+    }
+  }
+  if ("cmdstanr" %in% missing_pkgs && !("https://stan-dev.r-universe.dev" %in% out)) {
+    out <- c("https://stan-dev.r-universe.dev", out)
+  }
+  unique(out[nzchar(out)])
+}
+
+kit_diagnose_install_error <- function(err_msg) {
+  msg <- paste(as.character(err_msg), collapse = " ")
+  if (!nzchar(trimws(msg))) {
+    return("Check network/CRAN access, proxy settings, or install manually in R.")
+  }
+  low <- tolower(msg)
+  if (grepl("ssl|tls|certificate|schannel|untrusted_root|peer certificate", low)) {
+    return("SSL/TLS certificate verification failed (often caused by a corporate/campus HTTPS proxy or missing Windows root CA). Check HTTP_PROXY/HTTPS_PROXY, import the proxy Root CA into the OS trust store, or set KITMCP_CRAN to an internal/offline mirror.")
+  }
+  if (grepl("timeout|timed out|could not resolve|cannot open url|connection|proxy", low)) {
+    return("Network connection failed or timed out while reaching the repository. Check internet access, firewall, or proxy settings, or set KITMCP_CRAN to a reachable/offline mirror.")
+  }
+  if (grepl("permission|not writable|locked|access is denied|cannot remove prior installation", low)) {
+    return("R package library is locked or not writable. Close any running R/Shiny apps and ensure your personal R library (R_LIBS_USER) is writable.")
+  }
+  if (grepl("rtools|compilation|non-zero exit status|make:|gcc|clang|g\\+\\+", low)) {
+    return("Package compilation failed. On Windows, install Rtools (or run `rig system rtools add`); on macOS, install Xcode Command Line Tools (`xcode-select --install`).")
+  }
+  "Installation did not complete. Check network/CRAN access, proxy settings, or run the reproducible R code directly in your local R console."
+}
+
+kit_ensure_user_lib <- function() {
+  lib <- path.expand(strsplit(Sys.getenv("R_LIBS_USER"), .Platform$path.sep, fixed = TRUE)[[1L]][1L])
+  if (!is.na(lib) && nzchar(lib)) {
+    if (!dir.exists(lib)) dir.create(lib, recursive = TRUE, showWarnings = FALSE)
+    if (dir.exists(lib) && !(normalizePath(lib, winslash = "/", mustWork = FALSE) %in%
+                             normalizePath(.libPaths(), winslash = "/", mustWork = FALSE))) {
+      .libPaths(c(lib, .libPaths()))
+    }
+  }
+  .libPaths()[1L]
+}
+
+kit_try_install_packages <- function(missing, use_repos) {
+  is_inst <- function(p) nzchar(system.file(package = p))
+  kit_ensure_user_lib()
+
+  # Preserve and restore options/env vars cleanly
+  old_ua <- getOption("HTTPUserAgent")
+  old_revoke <- Sys.getenv("R_LIBCURL_SSL_REVOKE_BEST_EFFORT", unset = NA_character_)
+  on.exit({
+    options(HTTPUserAgent = old_ua)
+    if (is.na(old_revoke)) {
+      Sys.unsetenv("R_LIBCURL_SSL_REVOKE_BEST_EFFORT")
+    } else {
+      Sys.setenv(R_LIBCURL_SSL_REVOKE_BEST_EFFORT = old_revoke)
+    }
+  }, add = TRUE)
+
+  options(
+    HTTPUserAgent = sprintf(
+      "R/%s R (%s)",
+      getRversion(),
+      paste(getRversion(), R.version[["platform"]], R.version[["arch"]], R.version[["os"]])
+    )
+  )
+  if (.Platform$OS.type == "windows") {
+    # Keeps full TLS cert verification while avoiding campus firewalls blocking CRL/OCSP checks
+    Sys.setenv(R_LIBCURL_SSL_REVOKE_BEST_EFFORT = "TRUE")
+  }
+
+  attempts <- character(0)
+  last_err <- character(0)
+  still_missing <- missing
+
+  run_install <- function(pkgs_to_get, repo_vec, label) {
+    attempts <<- c(attempts, label)
+    warns <- character(0)
+    err_txt <- NULL
+    withCallingHandlers(
+      tryCatch(
+        utils::install.packages(pkgs_to_get, repos = repo_vec, quiet = TRUE),
+        error = function(e) {
+          err_txt <<- conditionMessage(e)
+        }
+      ),
+      warning = function(w) {
+        warns <<- c(warns, conditionMessage(w))
+        invokeRestart("muffleWarning")
+      }
+    )
+    if (!is.null(err_txt)) last_err <<- c(last_err, err_txt)
+    if (length(warns) > 0L) last_err <<- c(last_err, warns)
+    still_missing <<- still_missing[!vapply(still_missing, is_inst, logical(1))]
+  }
+
+  # Stage 1: Primary repos (Posit PM / custom KITMCP_CRAN / CRAN / r-universe)
+  run_install(still_missing, use_repos, paste0("install.packages(", use_repos[1L], ")"))
+
+  # Stage 2: If pak is installed (e.g. bundled by rig), try pak::pkg_install()
+  if (length(still_missing) > 0L && nzchar(system.file(package = "pak"))) {
+    attempts <- c(attempts, "pak::pkg_install")
+    old_repos <- getOption("repos")
+    tryCatch({
+      options(repos = c(CRAN = use_repos[length(use_repos)]))
+      suppressMessages(suppressWarnings(
+        pak::pkg_install(still_missing, ask = FALSE, upgrade = FALSE)
+      ))
+    }, error = function(e) {
+      last_err <<- c(last_err, conditionMessage(e))
+    }, finally = {
+      options(repos = old_repos)
+    })
+    still_missing <- still_missing[!vapply(still_missing, is_inst, logical(1))]
+  }
+
+  # Stage 3: Fallback CRAN mirror (Taiwan NTU CRAN mirror / cloud CRAN)
+  if (length(still_missing) > 0L) {
+    fb_repos <- setdiff(c("https://cloud.r-project.org", "https://cran.csie.ntu.edu.tw"), use_repos[1L])
+    if ("cmdstanr" %in% still_missing) fb_repos <- c("https://stan-dev.r-universe.dev", fb_repos)
+    if (length(fb_repos) > 0L) {
+      run_install(still_missing, fb_repos, paste0("fallback(", fb_repos[1L], ")"))
+    }
+  }
+
+  list(
+    installed_now = setdiff(missing, still_missing),
+    failed = still_missing,
+    attempts = unique(attempts),
+    raw_errors = unique(last_err)
+  )
+}
+
 kit_install_package <- function(packages,
                                 user_confirmed = FALSE,
                                 repos = NULL,
@@ -80,16 +236,7 @@ kit_install_package <- function(packages,
 
   already <- pkgs[vapply(pkgs, is_inst, logical(1))]
   missing <- setdiff(pkgs, already)
-
-  # Build target repos (automatically include stan-dev r-universe if cmdstanr is requested)
-  default_cran <- "https://cloud.r-project.org"
-  use_repos <- if (!is.null(repos) && length(repos) > 0L) {
-    as.character(repos)
-  } else if ("cmdstanr" %in% missing) {
-    c("https://stan-dev.r-universe.dev", default_cran)
-  } else {
-    default_cran
-  }
+  use_repos <- kit_default_pkg_repos(missing_pkgs = missing, repos = repos)
 
   r_code <- if (length(missing) > 0L) {
     sprintf(
@@ -192,17 +339,10 @@ kit_install_package <- function(packages,
     ))
   }
 
-  # Execute installation after user confirmation
-  install_err <- NULL
-  tryCatch(
-    utils::install.packages(missing, repos = use_repos, quiet = TRUE),
-    error = function(e) {
-      install_err <<- conditionMessage(e)
-    }
-  )
-
-  installed_now <- missing[vapply(missing, is_inst, logical(1))]
-  failed <- setdiff(missing, installed_now)
+  # Execute multi-strategy installation after user confirmation
+  res_inst <- kit_try_install_packages(missing, use_repos)
+  installed_now <- res_inst$installed_now
+  failed <- res_inst$failed
 
   act_map <- as.list(setNames(
     vapply(pkgs, function(p) {
@@ -223,10 +363,13 @@ kit_install_package <- function(packages,
 
   if (length(failed) > 0L) {
     st <- if (length(installed_now) == 0L && length(already) == 0L) "blocked" else "warning"
-    msg <- sprintf("Failed to install package(s): %s.", paste(failed, collapse = ", "))
-    if (!is.null(install_err) && nzchar(install_err)) {
-      msg <- paste(msg, "Check network/CRAN access or compiler toolchain.")
-    }
+    diag_hint <- kit_diagnose_install_error(res_inst$raw_errors)
+    msg <- sprintf(
+      "Failed to install package(s): %s. Tried: %s. Diagnosis: %s",
+      paste(failed, collapse = ", "),
+      paste(res_inst$attempts, collapse = " -> "),
+      diag_hint
+    )
     return(kit_result(
       status = st,
       data = list(
@@ -234,6 +377,8 @@ kit_install_package <- function(packages,
         already_installed = I(already),
         installed_now = I(installed_now),
         failed_packages = I(failed),
+        attempts = I(res_inst$attempts),
+        diagnostic_hint = diag_hint,
         repos = I(use_repos),
         consent_required = FALSE,
         summary_table_md = build_summary(pkgs, action_map = act_map)
@@ -252,6 +397,7 @@ kit_install_package <- function(packages,
       already_installed = I(already),
       installed_now = I(installed_now),
       failed_packages = I(character(0)),
+      attempts = I(res_inst$attempts),
       repos = I(use_repos),
       consent_required = FALSE,
       summary_table_md = build_summary(pkgs, action_map = act_map)

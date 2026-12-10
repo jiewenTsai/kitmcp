@@ -80,3 +80,25 @@ test_that("kit_install_package is registered in MCP tool specs and dispatch", {
   expect_equal(r_disp$status, "ok")
   expect_true(grepl("kit_install_package", r_disp$provenance_footer, fixed = TRUE))
 })
+
+test_that("kit_default_pkg_repos respects KITMCP_CRAN and cmdstanr r-universe", {
+  old <- Sys.getenv("KITMCP_CRAN", unset = NA_character_)
+  on.exit({
+    if (is.na(old)) Sys.unsetenv("KITMCP_CRAN") else Sys.setenv(KITMCP_CRAN = old)
+  }, add = TRUE)
+
+  Sys.setenv(KITMCP_CRAN = "file:///tmp/offline_cran")
+  r1 <- kitmcp:::kit_default_pkg_repos(c("lavaanExtra"))
+  expect_equal(r1[1L], "file:///tmp/offline_cran")
+
+  r2 <- kitmcp:::kit_default_pkg_repos(c("cmdstanr"))
+  expect_equal(r2[1L], "https://stan-dev.r-universe.dev")
+  expect_true("file:///tmp/offline_cran" %in% r2)
+})
+
+test_that("kit_diagnose_install_error classifies SSL, timeout, lock, and toolchain errors", {
+  expect_true(grepl("SSL/TLS", kitmcp:::kit_diagnose_install_error("schannel: SEC_E_UNTRUSTED_ROOT"), fixed = TRUE))
+  expect_true(grepl("timed out", kitmcp:::kit_diagnose_install_error("Operation timed out after 60s"), fixed = TRUE))
+  expect_true(grepl("locked", kitmcp:::kit_diagnose_install_error("cannot remove prior installation"), fixed = TRUE))
+  expect_true(grepl("Rtools", kitmcp:::kit_diagnose_install_error("compilation failed; Rtools required"), fixed = TRUE))
+})
