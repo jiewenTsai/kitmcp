@@ -18,6 +18,36 @@ ktv_current_rscript <- function() {
   normalizePath(rscript, winslash = "/", mustWork = FALSE)
 }
 
+ktv_probe_rscript <- function(rscript_path) {
+  # Unset parent R library/home env vars so sibling R versions inspect their OWN
+  # version-specific library rather than inheriting the calling R's R_LIBS_USER.
+  env_vars <- c("R_LIBS_USER", "R_LIBS", "R_LIBS_SITE")
+  old_vals <- Sys.getenv(env_vars, unset = NA_character_)
+  on.exit({
+    for (v in env_vars) {
+      if (is.na(old_vals[[v]])) {
+        Sys.unsetenv(v)
+      } else {
+        do.call(Sys.setenv, stats::setNames(list(old_vals[[v]]), v))
+      }
+    }
+  }, add = TRUE)
+  Sys.unsetenv(env_vars)
+
+  tryCatch(
+    suppressWarnings(system2(
+      rscript_path,
+      args = c(
+        "--vanilla", "--slave", "-e",
+        shQuote("cat(as.character(getRversion()), if (requireNamespace('kitmcp', quietly=TRUE)) as.character(utils::packageVersion('kitmcp')) else '', .libPaths()[1L], sep='|')")
+      ),
+      stdout = TRUE,
+      stderr = FALSE
+    )),
+    error = function(e) character(0)
+  )
+}
+
 kit_find_r_installs <- function(probe = TRUE) {
   cands <- ktv_current_rscript()
   sys <- Sys.info()[["sysname"]]
@@ -110,18 +140,7 @@ kit_find_r_installs <- function(probe = TRUE) {
         stringsAsFactors = FALSE
       ))
     }
-    res <- tryCatch(
-      suppressWarnings(system2(
-        p,
-        args = c(
-          "--vanilla", "--slave", "-e",
-          shQuote("cat(as.character(getRversion()), if (requireNamespace('kitmcp', quietly=TRUE)) as.character(utils::packageVersion('kitmcp')) else '', sep='|')")
-        ),
-        stdout = TRUE,
-        stderr = FALSE
-      )),
-      error = function(e) character(0)
-    )
+    res <- ktv_probe_rscript(p)
     parts <- if (length(res) > 0L) strsplit(paste(res, collapse = ""), "|", fixed = TRUE)[[1L]] else character(0)
     rv <- if (length(parts) >= 1L && nzchar(trimws(parts[1L]))) trimws(parts[1L]) else NA_character_
     kv <- if (length(parts) >= 2L && nzchar(trimws(parts[2L]))) trimws(parts[2L]) else NA_character_

@@ -145,3 +145,27 @@ test_that("ktv_select_r_install prevents silent downgrade when multiple R versio
   expect_equal(sel2$rscript_path, "C:/Program Files/R/R-4.6.2/bin/x64/Rscript.exe")
   expect_null(sel2$warning)
 })
+
+test_that("ktv_probe_rscript isolates child R from parent R_LIBS_USER", {
+  fake_lib <- tempfile("kitmcp_fake_rlib_")
+  dir.create(fake_lib)
+  on.exit(unlink(fake_lib, recursive = TRUE), add = TRUE)
+
+  old_user <- Sys.getenv("R_LIBS_USER", unset = NA_character_)
+  on.exit({
+    if (is.na(old_user)) Sys.unsetenv("R_LIBS_USER") else Sys.setenv(R_LIBS_USER = old_user)
+  }, add = TRUE)
+  Sys.setenv(R_LIBS_USER = fake_lib)
+
+  out <- kitmcp:::ktv_probe_rscript(kitmcp:::ktv_current_rscript())
+  expect_true(length(out) >= 1L)
+  parts <- strsplit(paste(out, collapse = ""), "|", fixed = TRUE)[[1L]]
+  expect_equal(parts[1L], as.character(getRversion()))
+  # Child R must NOT inherit the polluted fake_lib as its primary library
+  expect_false(identical(
+    tolower(normalizePath(parts[3L], winslash = "/", mustWork = FALSE)),
+    tolower(normalizePath(fake_lib, winslash = "/", mustWork = FALSE))
+  ))
+  # Parent R_LIBS_USER must be cleanly restored after probing
+  expect_equal(Sys.getenv("R_LIBS_USER"), fake_lib)
+})
