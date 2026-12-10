@@ -66,97 +66,127 @@ kit_ensure_user_lib <- function() {
   .libPaths()[1L]
 }
 
-kit_try_install_packages <- function(missing, use_repos) {
-  is_inst <- function(p) nzchar(system.file(package = p))
-  kit_ensure_user_lib()
-
-  # Preserve and restore options/env vars cleanly
-  old_ua <- getOption("HTTPUserAgent")
-  old_revoke <- Sys.getenv("R_LIBCURL_SSL_REVOKE_BEST_EFFORT", unset = NA_character_)
-  on.exit({
-    options(HTTPUserAgent = old_ua)
-    if (is.na(old_revoke)) {
-      Sys.unsetenv("R_LIBCURL_SSL_REVOKE_BEST_EFFORT")
-    } else {
-      Sys.setenv(R_LIBCURL_SSL_REVOKE_BEST_EFFORT = old_revoke)
-    }
-  }, add = TRUE)
-
-  options(
-    HTTPUserAgent = sprintf(
-      "R/%s R (%s)",
-      getRversion(),
-      paste(getRversion(), R.version[["platform"]], R.version[["arch"]], R.version[["os"]])
-    )
-  )
+kit_install_env_vars <- function() {
+  env <- character(0)
   if (.Platform$OS.type == "windows") {
     # Keeps full TLS cert verification while avoiding campus firewalls blocking CRL/OCSP checks
-    Sys.setenv(R_LIBCURL_SSL_REVOKE_BEST_EFFORT = "TRUE")
-  }
-
-  attempts <- character(0)
-  last_err <- character(0)
-  still_missing <- missing
-
-  run_install <- function(pkgs_to_get, repo_vec, label) {
-    attempts <<- c(attempts, label)
-    warns <- character(0)
-    err_txt <- NULL
-    withCallingHandlers(
-      tryCatch(
-        utils::install.packages(pkgs_to_get, repos = repo_vec, quiet = TRUE),
-        error = function(e) {
-          err_txt <<- conditionMessage(e)
-        }
-      ),
-      warning = function(w) {
-        warns <<- c(warns, conditionMessage(w))
-        invokeRestart("muffleWarning")
-      }
-    )
-    if (!is.null(err_txt)) last_err <<- c(last_err, err_txt)
-    if (length(warns) > 0L) last_err <<- c(last_err, warns)
-    still_missing <<- still_missing[!vapply(still_missing, is_inst, logical(1))]
-  }
-
-  # Stage 1: Prefer pak::pkg_install() when pak is available (e.g., bundled by rig)
-  if (length(still_missing) > 0L && nzchar(system.file(package = "pak"))) {
-    attempts <- c(attempts, "pak::pkg_install")
-    old_repos <- getOption("repos")
-    tryCatch({
-      repo_names <- ifelse(grepl("r-universe", use_repos, fixed = TRUE), "runiverse",
-                           ifelse(grepl("packagemanager", use_repos, fixed = TRUE), "PPM", "CRAN"))
-      options(repos = stats::setNames(use_repos, make.unique(repo_names)))
-      suppressMessages(suppressWarnings(
-        pak::pkg_install(still_missing, ask = FALSE, upgrade = FALSE)
-      ))
-    }, error = function(e) {
-      last_err <<- c(last_err, conditionMessage(e))
-    }, finally = {
-      options(repos = old_repos)
-    })
-    still_missing <- still_missing[!vapply(still_missing, is_inst, logical(1))]
-  }
-
-  # Stage 2: Standard utils::install.packages() on primary repos (Posit PM / KITMCP_CRAN / CRAN / r-universe)
-  if (length(still_missing) > 0L) {
-    run_install(still_missing, use_repos, paste0("install.packages(", use_repos[1L], ")"))
-  }
-
-  # Stage 3: Fallback CRAN mirror (cloud CRAN / Taiwan NTU CRAN mirror)
-  if (length(still_missing) > 0L) {
-    fb_repos <- setdiff(c("https://cloud.r-project.org", "https://cran.csie.ntu.edu.tw"), use_repos[1L])
-    if ("cmdstanr" %in% still_missing) fb_repos <- c("https://stan-dev.r-universe.dev", fb_repos)
-    if (length(fb_repos) > 0L) {
-      run_install(still_missing, fb_repos, paste0("fallback(", fb_repos[1L], ")"))
+    env[["R_LIBCURL_SSL_REVOKE_BEST_EFFORT"]] <- "TRUE"
+    ca_bundle <- Sys.getenv("CURL_CA_BUNDLE", unset = "")
+    ssl_cert <- Sys.getenv("SSL_CERT_FILE", unset = "")
+    if (!nzchar(ca_bundle) && nzchar(ssl_cert)) {
+      ca_bundle <- ssl_cert
+      env[["CURL_CA_BUNDLE"]] <- ca_bundle
+    }
+    # Windows R ships dual-backend libcurl (OpenSSL + Schannel), defaulting to Schannel
+    # which ignores CURL_CA_BUNDLE. When a custom CA bundle is provided by the environment
+    # (e.g. Antigravity sandbox / corporate proxy), switch the child R process to OpenSSL
+    # so full TLS verification succeeds against the provided CA bundle.
+    if (nzchar(ca_bundle) && file.exists(ca_bundle) && !nzchar(Sys.getenv("CURL_SSL_BACKEND", unset = ""))) {
+      env[["CURL_SSL_BACKEND"]] <- "openssl"
     }
   }
+  env
+}
 
-  list(
-    installed_now = setdiff(missing, still_missing),
-    failed = still_missing,
-    attempts = unique(attempts),
-    raw_errors = unique(last_err)
+kit_try_install_packages <- function(missing, use_repos) {
+  user_lib <- kit_ensure_user_lib()
+  lib_paths <- unique(c(user_lib, .libPaths()))
+  extra_env <- kit_install_env_vars()
+
+  worker <- function(missing, use_repos, lib_paths) {
+    .libPaths(lib_paths)
+    is_inst <- function(p) nzchar(system.file(package = p))
+
+    options(
+      HTTPUserAgent = sprintf(
+        "R/%s R (%s)",
+        getRversion(),
+        paste(getRversion(), R.version[["platform"]], R.version[["arch"]], R.version[["os"]])
+      )
+    )
+
+    attempts <- character(0)
+    last_err <- character(0)
+    still_missing <- missing
+
+    run_install <- function(pkgs_to_get, repo_vec, label) {
+      attempts <<- c(attempts, label)
+      warns <- character(0)
+      err_txt <- NULL
+      withCallingHandlers(
+        tryCatch(
+          utils::install.packages(pkgs_to_get, lib = lib_paths[1L], repos = repo_vec, quiet = TRUE),
+          error = function(e) {
+            err_txt <<- conditionMessage(e)
+          }
+        ),
+        warning = function(w) {
+          warns <<- c(warns, conditionMessage(w))
+          invokeRestart("muffleWarning")
+        }
+      )
+      if (!is.null(err_txt)) last_err <<- c(last_err, err_txt)
+      if (length(warns) > 0L) last_err <<- c(last_err, warns)
+      still_missing <<- still_missing[!vapply(still_missing, is_inst, logical(1))]
+    }
+
+    # Stage 1: Prefer pak::pkg_install() when pak is available (e.g., bundled by rig)
+    if (length(still_missing) > 0L && nzchar(system.file(package = "pak"))) {
+      attempts <- c(attempts, "pak::pkg_install")
+      old_repos <- getOption("repos")
+      tryCatch({
+        repo_names <- ifelse(grepl("r-universe", use_repos, fixed = TRUE), "runiverse",
+                             ifelse(grepl("packagemanager", use_repos, fixed = TRUE), "PPM", "CRAN"))
+        options(repos = stats::setNames(use_repos, make.unique(repo_names)))
+        suppressMessages(suppressWarnings(
+          pak::pkg_install(still_missing, lib = lib_paths[1L], ask = FALSE, upgrade = FALSE)
+        ))
+      }, error = function(e) {
+        last_err <<- c(last_err, conditionMessage(e))
+      }, finally = {
+        options(repos = old_repos)
+      })
+      still_missing <- still_missing[!vapply(still_missing, is_inst, logical(1))]
+    }
+
+    # Stage 2: Standard utils::install.packages() on primary repos (Posit PM / KITMCP_CRAN / CRAN / r-universe)
+    if (length(still_missing) > 0L) {
+      run_install(still_missing, use_repos, paste0("install.packages(", use_repos[1L], ")"))
+    }
+
+    # Stage 3: Fallback CRAN mirror (cloud CRAN / Taiwan NTU CRAN mirror)
+    if (length(still_missing) > 0L) {
+      fb_repos <- setdiff(c("https://cloud.r-project.org", "https://cran.csie.ntu.edu.tw"), use_repos[1L])
+      if ("cmdstanr" %in% still_missing) fb_repos <- c("https://stan-dev.r-universe.dev", fb_repos)
+      if (length(fb_repos) > 0L) {
+        run_install(still_missing, fb_repos, paste0("fallback(", fb_repos[1L], ")"))
+      }
+    }
+
+    list(
+      installed_now = setdiff(missing, still_missing),
+      failed = still_missing,
+      attempts = unique(attempts),
+      raw_errors = unique(last_err)
+    )
+  }
+
+  # Run in an isolated callr subprocess so CURL_SSL_BACKEND=openssl takes effect
+  # before libcurl initializes and so installs never lock DLLs in the MCP server process.
+  tryCatch(
+    callr::r(
+      worker,
+      args = list(missing = missing, use_repos = use_repos, lib_paths = lib_paths),
+      env = c(callr::rcmd_safe_env(), extra_env)
+    ),
+    error = function(e) {
+      list(
+        installed_now = character(0),
+        failed = missing,
+        attempts = "callr::r(install)",
+        raw_errors = conditionMessage(e)
+      )
+    }
   )
 }
 

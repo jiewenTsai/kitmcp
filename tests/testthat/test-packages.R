@@ -102,3 +102,24 @@ test_that("kit_diagnose_install_error classifies SSL, timeout, lock, and toolcha
   expect_true(grepl("locked", kitmcp:::kit_diagnose_install_error("cannot remove prior installation"), fixed = TRUE))
   expect_true(grepl("Rtools", kitmcp:::kit_diagnose_install_error("compilation failed; Rtools required"), fixed = TRUE))
 })
+
+test_that("kit_install_env_vars enables openssl backend on Windows when CURL_CA_BUNDLE exists", {
+  if (.Platform$OS.type == "windows") {
+    tmp_ca <- tempfile(fileext = ".pem")
+    writeLines("dummy", tmp_ca)
+    on.exit(unlink(tmp_ca), add = TRUE)
+
+    old_ca <- Sys.getenv("CURL_CA_BUNDLE", unset = NA_character_)
+    old_bk <- Sys.getenv("CURL_SSL_BACKEND", unset = NA_character_)
+    on.exit({
+      if (is.na(old_ca)) Sys.unsetenv("CURL_CA_BUNDLE") else Sys.setenv(CURL_CA_BUNDLE = old_ca)
+      if (is.na(old_bk)) Sys.unsetenv("CURL_SSL_BACKEND") else Sys.setenv(CURL_SSL_BACKEND = old_bk)
+    }, add = TRUE)
+
+    Sys.setenv(CURL_CA_BUNDLE = tmp_ca)
+    Sys.unsetenv("CURL_SSL_BACKEND")
+    ev <- kitmcp:::kit_install_env_vars()
+    expect_equal(ev[["CURL_SSL_BACKEND"]], "openssl")
+    expect_equal(ev[["R_LIBCURL_SSL_REVOKE_BEST_EFFORT"]], "TRUE")
+  }
+})
