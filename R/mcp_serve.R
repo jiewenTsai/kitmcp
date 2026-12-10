@@ -159,7 +159,7 @@ kit_mcp_tool_specs <- function() {
     ),
     list(
       name = "kit_install_package",
-      description = "Check install status of kitmcp whitelisted on-demand R packages (lme4, lmerTest, glmmTMB, survey, mice, semTools, tidySEM, mxsem, mclust, tidyLPA, poLCA, emmeans, broom, broom.mixed, performance, mgcv, RTMB, rstan, cmdstanr, brms, rjags, R2jags, mirt, TAM, psychotools, dexter, eRm, cNORM) and install them ONLY after explicit user consent (user_confirmed = TRUE). Refuses unlisted packages.",
+      description = "Check install status of kitmcp whitelisted on-demand R packages (lme4, lmerTest, glmmTMB, survey, mice, semTools, tidySEM, mxsem, mclust, tidyLPA, poLCA, emmeans, broom, broom.mixed, performance, effectsize, report, parameters, lavaanExtra, flextable, mgcv, RTMB, rstan, cmdstanr, brms, rjags, R2jags, mirt, TAM, psychotools, dexter, eRm, cNORM) and install them ONLY after explicit user consent (user_confirmed = TRUE). Refuses unlisted packages.",
       inputSchema = list(
         type = "object",
         properties = list(
@@ -331,7 +331,8 @@ kit_mcp_serve_builtin <- function() {
             "(3) reproducible_r_code or lavaan_syntax if returned, and ",
             "(4) ALWAYS copy the exact provenance_footer string verbatim onto the very last line of your reply. ",
             "3-tier package policy: (1) Core first: ALWAYS prefer kitmcp tools and kitverse core (kits, kitJoin, kitsUI, lavaan, haven, ggplot2, base R). ",
-            "(2) Approved on-demand whitelist (not pre-installed: lme4, lmerTest, glmmTMB, survey, mice, semTools, tidySEM, mxsem, mclust, tidyLPA, poLCA, emmeans, broom, broom.mixed, performance, mgcv, RTMB, rstan, cmdstanr, brms, rjags, R2jags, mirt, TAM, psychotools, dexter, eRm, cNORM): when an analysis needs one of these, first check with kit_install_package(packages=..., user_confirmed=FALSE); if not installed, ask the user for explicit consent before calling kit_install_package(packages=..., user_confirmed=TRUE) and completing the analysis. For standard KIT PCM/WLE workflows, still prefer kits over mirt/TAM/psychotools/dexter/eRm. ",
+            "(2) Approved on-demand whitelist (not pre-installed: lme4, lmerTest, glmmTMB, survey, mice, semTools, tidySEM, mxsem, mclust, tidyLPA, poLCA, emmeans, broom, broom.mixed, performance, effectsize, report, parameters, lavaanExtra, flextable, mgcv, RTMB, rstan, cmdstanr, brms, rjags, R2jags, mirt, TAM, psychotools, dexter, eRm, cNORM): when an analysis needs one of these, first check with kit_install_package(packages=..., user_confirmed=FALSE); if not installed, ask the user for explicit consent before calling kit_install_package(packages=..., user_confirmed=TRUE) and completing the analysis. For standard KIT PCM/WLE workflows, still prefer kits over mirt/TAM/psychotools/dexter/eRm. ",
+            "SEM reporting & visualization guidance: when the user asks for SEM analysis (lavaan), offer/use effectsize (Hu & Bentler 1999 fit cutoffs), report (report_performance/report_table), lavaanExtra (nice_fit, nice_lavaan, and lavaan_plot for path diagrams), and flextable (APA Word/HTML tables) as the primary reporting toolkit (asking consent via kit_install_package first if not installed). ",
             "(3) Unlisted external packages (e.g., ltm, sirt): do NOT invoke on your own; warn the user first and only proceed if they explicitly insist, with a disclaimer that results are not guaranteed to match kitverse expectations. ",
             "SI correction defaults: use one of two canonical pairs -- (1) 'wle_bechger' (WLE + Bechger reliability) or (2) 'sum_omega' (Sum score + McDonald's omega) -- unless the user explicitly asks for a custom pairing."
           )

@@ -16,6 +16,7 @@ test_that("3-tier package registry contains core and all approved optional packa
     "semTools", "tidySEM", "mxsem",
     "mclust", "tidyLPA", "poLCA",
     "emmeans", "broom", "broom.mixed", "performance",
+    "effectsize", "report", "parameters", "lavaanExtra", "flextable",
     "mgcv", "RTMB",
     "rstan", "cmdstanr", "brms", "rjags", "R2jags",
     "mirt", "TAM", "psychotools", "dexter", "eRm", "cNORM"

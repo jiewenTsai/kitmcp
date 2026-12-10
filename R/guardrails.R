@@ -176,6 +176,7 @@ kit_optional_packages <- function() {
       "semTools", "tidySEM", "mxsem",
       "mclust", "tidyLPA", "poLCA",
       "emmeans", "broom", "broom.mixed", "performance",
+      "effectsize", "report", "parameters", "lavaanExtra", "flextable",
       "mgcv", "RTMB",
       "rstan", "cmdstanr", "brms", "rjags", "R2jags",
       "mirt", "TAM", "psychotools", "dexter", "eRm", "cNORM"
@@ -186,6 +187,7 @@ kit_optional_packages <- function() {
       "SEM", "SEM", "SEM",
       "LPA/LCA", "LPA/LCA", "LPA/LCA",
       "Post-hoc/Tidiers", "Post-hoc/Tidiers", "Post-hoc/Tidiers", "Diagnostics",
+      "SEM/Reporting", "SEM/Reporting", "SEM/Reporting", "SEM/Reporting", "SEM/Reporting",
       "GAM", "Custom Psychometrics",
       "Bayesian", "Bayesian", "Bayesian", "Bayesian", "Bayesian",
       "Advanced IRT", "Advanced IRT", "Advanced IRT", "Advanced IRT", "Advanced IRT", "Norming"
@@ -206,6 +208,11 @@ kit_optional_packages <- function() {
       "Tidy model summary tables",
       "Tidy mixed-effects model summary tables",
       "Model fit indices, ICC, and regression diagnostics",
+      "Standardized effect sizes and literature-based SEM fit index interpretation (e.g., Hu & Bentler 1999)",
+      "Automated APA-style model reporting and fit/parameter summaries for lavaan and regression models",
+      "Formatted parameter tables with CIs and standardized estimates (easystats)",
+      "APA SEM fit/parameter tables (nice_fit, nice_lavaan) and SEM path diagrams (lavaan_plot)",
+      "Publication-ready APA tables with Word (.docx) and HTML export",
       "Generalized Additive Models (GAM) for nonlinear trajectories",
       "Automatic differentiation custom statistical and psychometric models",
       "Bayesian modeling via Stan (R interface)",
@@ -217,16 +224,16 @@ kit_optional_packages <- function() {
       "Advanced / multidimensional Rasch & IRT (use kits first for standard KIT PCM/WLE)",
       "Psychometric modeling infrastructure and Rasch/PCM tools (use kits first for standard KIT PCM/WLE)",
       "Rasch/ENORM test data management and psychometrics (use kits first for standard KIT PCM/WLE)",
-      "Extended Rasch Modeling including CML PCM/RSM (use kits first for standard KIT PCM/WLE)",
+      "Extended Rasch Modeling including CML PCM/RSM (use kits first for standard KIT PCM/RSM)",
       "Continuous norming and developmental norm curves"
     ),
     repo = c(
-      rep("CRAN", 18L),
+      rep("CRAN", 23L),
       "https://stan-dev.r-universe.dev",
       rep("CRAN", 9L)
     ),
     needs_toolchain = c(
-      rep(FALSE, 17L),
+      rep(FALSE, 22L),
       TRUE, TRUE, TRUE, TRUE, TRUE,
       rep(FALSE, 6L)
     ),
