@@ -123,7 +123,7 @@ kit_sem_run <- function(artifact_id_or_path,
       fit_rows[[length(fit_rows) + 1L]] <- data.frame(
         model = m$name, converged = FALSE, n = nrow(dat),
         chisq = NA_real_, df = NA_real_, p = NA_real_,
-        cfi = NA_real_, tli = NA_real_, rmsea = NA_real_, srmr = NA_real_,
+        cfi = NA_real_, tli = NA_real_, rmsea = NA_real_, rmsea_ci = "-", srmr = NA_real_,
         aic = NA_real_, bic = NA_real_, stringsAsFactors = FALSE
       )
       next
@@ -139,20 +139,28 @@ kit_sem_run <- function(artifact_id_or_path,
     fm <- tryCatch(
       lavaan::fitMeasures(fit, c("chisq.scaled", "chisq", "df.scaled", "df", "pvalue.scaled", "pvalue",
                                  "cfi.scaled", "cfi", "tli.scaled", "tli",
-                                 "rmsea.scaled", "rmsea", "srmr", "aic", "bic")),
+                                 "rmsea.scaled", "rmsea",
+                                 "rmsea.ci.lower.scaled", "rmsea.ci.lower",
+                                 "rmsea.ci.upper.scaled", "rmsea.ci.upper",
+                                 "srmr", "aic", "bic")),
       error = function(e) numeric(0)
     )
+
+    r_lo <- pick_fm(fm, "rmsea.ci.lower.scaled", "rmsea.ci.lower")
+    r_hi <- pick_fm(fm, "rmsea.ci.upper.scaled", "rmsea.ci.upper")
+    rmsea_ci_str <- if (is.finite(r_lo) && is.finite(r_hi)) sprintf("%.3f-%.3f", r_lo, r_hi) else "-"
 
     fit_rows[[length(fit_rows) + 1L]] <- data.frame(
       model = m$name,
       converged = conv,
-      n = n_used,
+      n = as.character(n_used),
       chisq = round(pick_fm(fm, "chisq.scaled", "chisq"), 3),
       df = round(pick_fm(fm, "df.scaled", "df"), 1),
       p = round(pick_fm(fm, "pvalue.scaled", "pvalue"), 3),
       cfi = round(pick_fm(fm, "cfi.scaled", "cfi"), 3),
       tli = round(pick_fm(fm, "tli.scaled", "tli"), 3),
       rmsea = round(pick_fm(fm, "rmsea.scaled", "rmsea"), 3),
+      rmsea_ci = rmsea_ci_str,
       srmr = round(pick_fm(fm, "srmr", "srmr"), 3),
       aic = round(pick_fm(fm, "aic", "aic"), 1),
       bic = round(pick_fm(fm, "bic", "bic"), 1),
@@ -179,29 +187,45 @@ kit_sem_run <- function(artifact_id_or_path,
     }
 
     ld_df <- pe[pe$op == "=~", , drop = FALSE]
+    growth_factors <- character(0)
     if (nrow(ld_df) > 0L) {
-      weak_ld <- ld_df[is_free[pe$op == "=~"] & is.finite(ld_df$std.all) & abs(ld_df$std.all) < 0.40, , drop = FALSE]
+      ld_free <- is_free[pe$op == "=~"]
+      # Detect growth / LBM basis factors (e.g. s =~ 0*y1 + y2 + y3 + 1*y4, or i =~ 1*y1 + 1*y2 + ...)
+      # These have >= 2 fixed loadings (or a fixed 0 loading) and should not trigger low-loading CFA warnings;
+      # any free loadings on them (LBM basis weights) are promoted directly into Key Parameters.
+      for (fac in unique(ld_df$lhs)) {
+        idx_f <- which(ld_df$lhs == fac)
+        n_fixed <- sum(!ld_free[idx_f])
+        has_zero_fixed <- any(!ld_free[idx_f] & is.finite(ld_df$est[idx_f]) & abs(ld_df$est[idx_f]) < 1e-8)
+        if (n_fixed >= 2L || has_zero_fixed) {
+          growth_factors <- c(growth_factors, fac)
+        }
+      }
+
+      meas_mask <- !(ld_df$lhs %in% growth_factors)
+      weak_ld <- ld_df[meas_mask & ld_free & is.finite(ld_df$std.all) & abs(ld_df$std.all) < 0.40, , drop = FALSE]
       if (nrow(weak_ld) > 0L) {
         warns <- c(warns, sprintf("[%s] Low standardized loading (< 0.40): %s.",
                                   m$name, paste(sprintf("%s=~%s (%.2f)", weak_ld$lhs, weak_ld$rhs, weak_ld$std.all), collapse = ", ")))
       }
-      oob_ld <- ld_df[is.finite(ld_df$std.all) & abs(ld_df$std.all) > 1.0, , drop = FALSE]
+      oob_ld <- ld_df[meas_mask & is.finite(ld_df$std.all) & abs(ld_df$std.all) > 1.0, , drop = FALSE]
       if (nrow(oob_ld) > 0L) {
         warns <- c(warns, sprintf("[%s] Out-of-bounds standardized loading (|std.all| > 1): %s.",
                                   m$name, paste(sprintf("%s=~%s (%.2f)", oob_ld$lhs, oob_ld$rhs, oob_ld$std.all), collapse = ", ")))
       }
 
       if (include_loadings == "summary") {
-        for (fac in unique(ld_df$lhs)) {
+        meas_factors <- setdiff(unique(ld_df$lhs), growth_factors)
+        for (fac in meas_factors) {
           sub_l <- ld_df[ld_df$lhs == fac, , drop = FALSE]
           vals <- sub_l$std.all[is.finite(sub_l$std.all)]
           load_rows[[length(load_rows) + 1L]] <- data.frame(
             model = m$name,
             factor = fac,
-            n_items = nrow(sub_l),
+            n_items = as.character(nrow(sub_l)),
             std_min = if (length(vals) > 0L) round(min(vals), 3) else NA_real_,
             std_max = if (length(vals) > 0L) round(max(vals), 3) else NA_real_,
-            n_lt_040 = sum(abs(vals) < 0.40),
+            n_lt_040 = as.character(sum(abs(vals) < 0.40)),
             stringsAsFactors = FALSE
           )
         }
@@ -218,9 +242,11 @@ kit_sem_run <- function(artifact_id_or_path,
       }
     }
 
-    # Filter ONLY high-signal key parameters (drops observed item intercepts & normal item residuals)
+    # Filter ONLY high-signal key parameters (drops observed item intercepts & normal item residuals;
+    # promotes free LBM/growth basis loadings so growth shape parameters are never lost)
     keep <- (pe$op == "~") |
       (pe$op == ":=") |
+      (pe$op == "=~" & pe$lhs %in% growth_factors & is_free) |
       (pe$op == "~1" & pe$lhs %in% latents & is_free) |
       (pe$op == "~~" & pe$lhs %in% latents & pe$rhs %in% latents & is_free)
     kp <- pe[keep, , drop = FALSE]

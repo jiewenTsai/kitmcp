@@ -77,7 +77,9 @@ kit_jasp_extract_vars <- function(syntax, col_names) {
     }
     latents <- unique(pt$lhs[pt$op == "=~"])
     defined <- unique(pt$lhs[pt$op == ":="])
-    cand <- unique(c(pt$lhs, pt$rhs))
+    # Exclude defined-parameter formulas (:=) and constraints (==, <, >) when extracting observed variable names
+    pt_eq <- pt[!(pt$op %in% c(":=", "==", "<", ">")), , drop = FALSE]
+    cand <- unique(c(pt_eq$lhs, pt_eq$rhs))
     cand <- cand[nzchar(cand) & !(cand %in% c("1", latents, defined))]
     # Drop numeric constants or constraint expressions
     cand <- cand[!grepl("^[0-9.eE+-]+$", cand)]
