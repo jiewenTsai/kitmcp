@@ -119,15 +119,14 @@ kit_try_install_packages <- function(missing, use_repos) {
     still_missing <<- still_missing[!vapply(still_missing, is_inst, logical(1))]
   }
 
-  # Stage 1: Primary repos (Posit PM / custom KITMCP_CRAN / CRAN / r-universe)
-  run_install(still_missing, use_repos, paste0("install.packages(", use_repos[1L], ")"))
-
-  # Stage 2: If pak is installed (e.g. bundled by rig), try pak::pkg_install()
+  # Stage 1: Prefer pak::pkg_install() when pak is available (e.g., bundled by rig)
   if (length(still_missing) > 0L && nzchar(system.file(package = "pak"))) {
     attempts <- c(attempts, "pak::pkg_install")
     old_repos <- getOption("repos")
     tryCatch({
-      options(repos = c(CRAN = use_repos[length(use_repos)]))
+      repo_names <- ifelse(grepl("r-universe", use_repos, fixed = TRUE), "runiverse",
+                           ifelse(grepl("packagemanager", use_repos, fixed = TRUE), "PPM", "CRAN"))
+      options(repos = stats::setNames(use_repos, make.unique(repo_names)))
       suppressMessages(suppressWarnings(
         pak::pkg_install(still_missing, ask = FALSE, upgrade = FALSE)
       ))
@@ -139,7 +138,12 @@ kit_try_install_packages <- function(missing, use_repos) {
     still_missing <- still_missing[!vapply(still_missing, is_inst, logical(1))]
   }
 
-  # Stage 3: Fallback CRAN mirror (Taiwan NTU CRAN mirror / cloud CRAN)
+  # Stage 2: Standard utils::install.packages() on primary repos (Posit PM / KITMCP_CRAN / CRAN / r-universe)
+  if (length(still_missing) > 0L) {
+    run_install(still_missing, use_repos, paste0("install.packages(", use_repos[1L], ")"))
+  }
+
+  # Stage 3: Fallback CRAN mirror (cloud CRAN / Taiwan NTU CRAN mirror)
   if (length(still_missing) > 0L) {
     fb_repos <- setdiff(c("https://cloud.r-project.org", "https://cran.csie.ntu.edu.tw"), use_repos[1L])
     if ("cmdstanr" %in% still_missing) fb_repos <- c("https://stan-dev.r-universe.dev", fb_repos)
