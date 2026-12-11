@@ -82,7 +82,7 @@ kit_clean_path <- function(path) {
 }
 
 kit_path_compare_key <- function(path, .depth = 0L) {
-  norm <- sub("/+$", "", kit_clean_path(path))
+  norm <- kit_drive_root_slash(sub("/+$", "", kit_clean_path(path)))
   # A link whose target does not exist: judge where it points, since writing to it writes there
   if (nzchar(norm) && !file.exists(norm) && .depth < 8L) {
     lk <- Sys.readlink(norm)
@@ -122,9 +122,15 @@ kit_path_compare_key <- function(path, .depth = 0L) {
     if (!is.na(nfc) && nzchar(nfc)) norm <- nfc
   }
   if (.Platform$OS.type == "windows") {
-    norm <- tolower(norm)
+    norm <- tolower(kit_drive_root_slash(norm))
   }
   norm
+}
+
+#' "C:" alone is the current folder on drive C, not its root: give a bare drive its slash back
+#' @noRd
+kit_drive_root_slash <- function(x) {
+  ifelse(grepl("^[A-Za-z]:$", x), paste0(x, "/"), x)
 }
 
 encode_file_uri <- function(path) {
@@ -259,7 +265,7 @@ kit_allowed_roots <- function(allow_artifact_dir = TRUE) {
       roots <- c(roots, kit_clean_path(cache_dir))
     }
   }
-  unique(sub("/+$", "", roots))
+  unique(kit_drive_root_slash(sub("/+$", "", roots)))
 }
 
 is_path_allowed <- function(path, allow_artifact_dir = TRUE) {
@@ -269,7 +275,8 @@ is_path_allowed <- function(path, allow_artifact_dir = TRUE) {
   norm_p <- kit_path_compare_key(path)
   roots <- vapply(kit_allowed_roots(allow_artifact_dir = allow_artifact_dir), kit_path_compare_key, character(1))
   any(vapply(roots, function(r) {
-    identical(norm_p, r) || startsWith(norm_p, paste0(r, "/"))
+    # A drive root ("d:/") already ends in "/"
+    identical(norm_p, r) || startsWith(norm_p, paste0(sub("/+$", "", r), "/"))
   }, logical(1)))
 }
 
@@ -329,6 +336,41 @@ format_clickable_source <- function(source_tool) {
   source_tool
 }
 
+#' The kitmcp version this R process runs (the namespace in memory)
+#' @noRd
+kit_running_version <- function() {
+  tryCatch(as.character(getNamespaceVersion("kitmcp")), error = function(e) "dev")
+}
+
+#' The kitmcp version installed where this R process loaded it from (read from disk now)
+#'
+#' NA when it cannot be read: the package is being reinstalled, or was removed.
+#' @noRd
+kit_installed_version <- function() {
+  path <- tryCatch(getNamespaceInfo("kitmcp", "path"), error = function(e) "")
+  f <- file.path(path, "DESCRIPTION")
+  if (!nzchar(path) || !file.exists(f)) return(NA_character_)
+  v <- tryCatch(read.dcf(f, fields = "Version")[1L, 1L], error = function(e) NA_character_)
+  if (is.na(v) || !nzchar(v)) NA_character_ else as.character(v)
+}
+
+#' A warning when this server runs an older kitmcp than the one installed
+#'
+#' Updating kitmcp does not restart the servers AI tools already started; they keep the old code
+#' (and its bugs) until the tool is quit completely. character(0) when the versions agree.
+#' @noRd
+kit_stale_server_warning <- function(running = kit_running_version(), installed = kit_installed_version()) {
+  if (is.na(installed) || identical(running, "dev") || identical(running, installed)) return(character(0))
+  newer <- tryCatch(numeric_version(installed) > numeric_version(running), error = function(e) TRUE)
+  if (!isTRUE(newer)) return(character(0))
+  sprintf(paste0(
+    # 原文：這個 kitmcp 伺服器還在執行 v%s，但電腦上已安裝 v%s：請完全結束 AI 工具（Claude 要從系統匣按 Quit，並確認真的關了）再重新開啟。
+    "\u9019\u500b kitmcp \u4f3a\u670d\u5668\u9084\u5728\u57f7\u884c v%s\uff0c\u4f46\u96fb\u8166\u4e0a\u5df2\u5b89\u88dd v%s\uff1a",
+    "\u8acb\u5b8c\u5168\u7d50\u675f AI \u5de5\u5177\uff08Claude \u8981\u5f9e\u7cfb\u7d71\u5323\u6309 Quit\uff0c\u4e26\u78ba\u8a8d\u771f\u7684\u95dc\u4e86\uff09\u518d\u91cd\u65b0\u958b\u555f\u3002",
+    " This kitmcp server still runs v%s but v%s is installed: quit the AI tool completely and start it again."
+  ), running, installed, running, installed)
+}
+
 kit_result <- function(status = c("ok", "warning", "blocked"),
                        data = list(),
                        warnings = character(0),
@@ -345,7 +387,11 @@ kit_result <- function(status = c("ok", "warning", "blocked"),
   }
 
   src_link <- sub("^kitmcp::", "", format_clickable_source(source_tool))
-  kv <- tryCatch(as.character(utils::packageVersion("kitmcp")), error = function(e) "dev")
+  # The version of the code that answers, not the DESCRIPTION on disk: after an update, a server
+  # the AI tool never restarted runs the old code while packageVersion() reads the new number
+  kv <- kit_running_version()
+  stale <- kit_stale_server_warning()
+  if (length(stale) > 0L) warnings <- c(as.character(warnings), stale)
   watermark <- "\u672c\u6a5f kitmcp \u8a08\u7b97\u9a57\u8b49\uff0cAI \u8f14\u52a9\u6587\u5b57\u6574\u7406\uff0c\u7814\u7a76\u8005\u8ca0\u6700\u7d42\u8a6e\u91cb\u8cac\u4efb"
   footer <- if (!is.null(disclaimer) && nzchar(disclaimer)) {
     sprintf("[\u4f86\u6e90\uff1akitmcp v%s\uff5c%s\uff5c%s\uff5c\u8b66\u8a9e\uff1a%s]", kv, src_link, watermark, disclaimer)

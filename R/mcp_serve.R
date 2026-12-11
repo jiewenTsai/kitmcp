@@ -405,7 +405,7 @@ kit_mcp_serve_builtin <- function() {
         result = list(
           protocolVersion = kit_mcp_protocol_version(if (is.list(req[["params"]])) req[["params"]][["protocolVersion"]] else NULL),
           capabilities = list(tools = setNames(list(), character(0))),
-          serverInfo = list(name = "kitmcp", version = as.character(utils::packageVersion("kitmcp"))),
+          serverInfo = list(name = "kitmcp", version = kit_running_version()),
           instructions = paste0(
             "After calling any kitmcp tool, always structure your reply in 4 parts: ",
             "(1) present numerical metrics and multi-wave/multi-file/multi-item reports as a Markdown table (never raw participant IDs/rows; use summary_table_md if provided), ",

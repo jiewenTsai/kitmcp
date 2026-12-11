@@ -243,9 +243,12 @@ serve_lines <- function(lines) {
   on.exit(unlink(inp), add = TRUE)
   lib <- dirname(system.file(package = "kitmcp"))
   expr <- sprintf(".libPaths(c(%s, .libPaths())); kitmcp::kit_mcp_serve(engine = 'builtin')", deparse(lib))
-  out <- suppressWarnings(system2(rscript, c("--vanilla", "--slave", "-e", shQuote(expr)),
-                                  stdin = inp, stdout = TRUE, stderr = FALSE))
-  out
+  # Through a file: on Windows, stdout = TRUE splits lines longer than about 8 KB (tools/list)
+  out_file <- tempfile(fileext = ".jsonl")
+  on.exit(unlink(out_file), add = TRUE)
+  suppressWarnings(system2(rscript, c("--vanilla", "--slave", "-e", shQuote(expr)),
+                           stdin = inp, stdout = out_file, stderr = FALSE))
+  readLines(out_file, warn = FALSE, encoding = "UTF-8")
 }
 
 test_that("the server survives non-object lines and answers ping, batches and new protocol versions", {
@@ -492,4 +495,18 @@ test_that("Codex command with a comment and quoted header is read; JSON arrays a
 test_that("the R probe reads its answer even after a warning on stdout", {
   p <- kitmcp:::ktv_probe_rscript(file.path(R.home("bin"), if (.Platform$OS.type == "windows") "Rscript.exe" else "Rscript"))
   expect_match(p, paste0("^", gsub(".", "\\.", as.character(getRversion()), fixed = TRUE), "\\|"))
+})
+
+test_that("a drive root keeps its slash and covers the folders under it", {
+  skip_on_os(c("mac", "linux", "solaris"))
+  drive <- paste0(Sys.getenv("SystemDrive", "C:"), "/")
+  # "C:" alone is the current folder on drive C
+  expect_identical(kitmcp:::kit_path_compare_key(drive), tolower(drive))
+  expect_true(kitmcp:::kit_is_system_dir(drive))
+  with_root(drive, {
+    expect_identical(kitmcp:::kit_allowed_roots(allow_artifact_dir = FALSE), drive)
+    expect_true(kitmcp:::is_path_allowed(file.path(drive, "kit_data", "a.csv")))
+    expect_true(kitmcp:::is_path_allowed(drive))
+  })
+  with_root(tempdir(), expect_false(kitmcp:::is_path_allowed(drive)))
 })
