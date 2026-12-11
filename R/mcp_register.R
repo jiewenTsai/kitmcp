@@ -247,8 +247,16 @@ ktv_mcp_entry <- function(lib_paths = NULL, workspace = NULL, rscript = ktv_curr
     command = rscript,
     args = c("--vanilla", "--slave", "-e", expr)
   )
-  if (!is.null(workspace) && nzchar(workspace)) {
-    entry$env <- list(KITMCP_ROOT = kit_clean_path(workspace))
+  if (!is.null(workspace) && length(workspace) > 0L && any(nzchar(workspace))) {
+    ws <- vapply(workspace[nzchar(workspace)], kit_clean_path, character(1), USE.NAMES = FALSE)
+    entry$env <- list(KITMCP_ROOT = paste(ws, collapse = .Platform$path.sep))
+  }
+  # Desktop AI apps start servers with only a few environment variables: the campus proxy, the CA
+  # bundle and the package library settings of this computer would be lost
+  pass <- ktv_passthrough_env()
+  if (length(pass) > 0L) {
+    if (is.null(entry$env)) entry$env <- list()
+    for (nm in names(pass)) entry$env[[nm]] <- pass[[nm]]
   }
   if (.Platform$OS.type != "windows") {
     if (is.null(entry$env)) entry$env <- list()
@@ -256,6 +264,14 @@ ktv_mcp_entry <- function(lib_paths = NULL, workspace = NULL, rscript = ktv_curr
     entry$env$LC_CTYPE <- "en_US.UTF-8"
   }
   entry
+}
+
+ktv_passthrough_env <- function() {
+  vars <- c("HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "no_proxy",
+            "CURL_CA_BUNDLE", "SSL_CERT_FILE", "KITMCP_CRAN", "KITVERSE_CRAN", "R_LIBS_USER")
+  vals <- Sys.getenv(vars, unset = "")
+  vals <- vals[nzchar(vals)]
+  as.list(vals)
 }
 
 ktv_toml_escape <- function(s) {

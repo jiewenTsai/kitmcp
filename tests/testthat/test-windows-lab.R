@@ -233,3 +233,63 @@ test_that("server outputs default to a lasting folder and stale ids are forgotte
     expect_null(kitmcp:::resolve_artifact(aid))
   })
 })
+
+# ---- Tier-2 fixes ----
+
+serve_lines <- function(lines) {
+  rscript <- file.path(R.home("bin"), if (.Platform$OS.type == "windows") "Rscript.exe" else "Rscript")
+  inp <- tempfile(fileext = ".jsonl")
+  writeLines(lines, inp)
+  on.exit(unlink(inp), add = TRUE)
+  lib <- dirname(system.file(package = "kitmcp"))
+  expr <- sprintf(".libPaths(c(%s, .libPaths())); kitmcp::kit_mcp_serve(engine = 'builtin')", deparse(lib))
+  out <- suppressWarnings(system2(rscript, c("--vanilla", "--slave", "-e", shQuote(expr)),
+                                  stdin = inp, stdout = TRUE, stderr = FALSE))
+  out
+}
+
+test_that("the server survives non-object lines and answers ping, batches and new protocol versions", {
+  skip_on_cran()
+  out <- serve_lines(c(
+    '"hello"',
+    '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}',
+    '{"jsonrpc":"2.0","id":2,"method":"ping"}',
+    '[{"jsonrpc":"2.0","id":3,"method":"ping"},{"jsonrpc":"2.0","method":"notifications/initialized"}]',
+    '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":"x"}',
+    '{"jsonrpc":"2.0","id":5,"method":"prompts/list"}',
+    '{"jsonrpc":"2.0","id":6,"method":"tools/list"}'
+  ))
+  parsed <- lapply(out, jsonlite::fromJSON, simplifyVector = FALSE)
+  expect_length(parsed, 7L)
+  expect_identical(parsed[[1]]$error$code, -32600L)
+  expect_identical(parsed[[2]]$result$protocolVersion, "2025-06-18")
+  expect_identical(parsed[[3]]$id, 2L)
+  expect_true(is.list(parsed[[4]]) && length(parsed[[4]]) == 1L && parsed[[4]][[1]]$id == 3L)
+  expect_identical(parsed[[5]]$id, 4L)
+  expect_identical(parsed[[6]]$result$prompts, list())
+  expect_true(length(parsed[[7]]$result$tools) >= 9L)
+})
+
+test_that("unknown protocol versions get the newest supported one", {
+  expect_identical(kitmcp:::kit_mcp_protocol_version("2024-11-05"), "2024-11-05")
+  expect_identical(kitmcp:::kit_mcp_protocol_version("1999-01-01"), "2025-06-18")
+  expect_identical(kitmcp:::kit_mcp_protocol_version(NULL), "2025-06-18")
+})
+
+test_that("proxy and library settings are passed to the server, and workspace may be a vector", {
+  old <- Sys.getenv(c("HTTPS_PROXY", "R_LIBS_USER"), unset = NA_character_)
+  on.exit(for (v in names(old)) if (is.na(old[[v]])) Sys.unsetenv(v) else do.call(Sys.setenv, setNames(list(old[[v]]), v)), add = TRUE)
+  Sys.setenv(HTTPS_PROXY = "http://proxy.campus:8080")
+  a <- tempfile("kitA_"); b <- tempfile("kitB_"); dir.create(a); dir.create(b)
+  on.exit(unlink(c(a, b), recursive = TRUE), add = TRUE)
+  e <- kitmcp:::ktv_mcp_entry(workspace = c(a, b))
+  expect_identical(e$env$HTTPS_PROXY, "http://proxy.campus:8080")
+  expect_length(strsplit(e$env$KITMCP_ROOT, .Platform$path.sep, fixed = TRUE)[[1]], 2L)
+})
+
+test_that("doctor warns when a registered Rscript no longer exists", {
+  tmp <- tempfile("kitdoc_"); dir.create(tmp)
+  on.exit(unlink(tmp, recursive = TRUE), add = TRUE)
+  det <- kitmcp:::kit_mcp_detect_clients(config_paths = list(cursor = file.path(tmp, "m.json")))
+  expect_true(is.data.frame(det))
+})

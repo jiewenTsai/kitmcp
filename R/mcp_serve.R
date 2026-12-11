@@ -376,6 +376,12 @@ kit_mcp_dispatch <- function(tool_name, args) {
   kit_result(status = "blocked", blocked_reasons = paste("Unknown tool:", tool_name), source_tool = "kitmcp::mcp_serve")
 }
 
+# Answer with the client's protocol version when it is one this server speaks, else the newest
+kit_mcp_protocol_version <- function(requested) {
+  known <- c("2025-06-18", "2025-03-26", "2024-11-05")
+  if (is.character(requested) && length(requested) == 1L && requested %in% known) requested else known[1L]
+}
+
 kit_mcp_serve_builtin <- function() {
   kit_ensure_utf8_locale()
   con_in <- file("stdin", open = "rb")
@@ -385,6 +391,86 @@ kit_mcp_serve_builtin <- function() {
     txt <- enc2utf8(as.character(jsonlite::toJSON(obj, auto_unbox = TRUE, null = "null")))
     writeLines(txt, con = stdout(), useBytes = TRUE)
     flush(stdout())
+  }
+
+  handle_one <- function(req) {
+    id <- req$id
+    method <- req$method
+
+    if (identical(method, "initialize")) {
+      return(list(
+        jsonrpc = "2.0",
+        id = id,
+        result = list(
+          protocolVersion = kit_mcp_protocol_version(req$params$protocolVersion),
+          capabilities = list(tools = setNames(list(), character(0))),
+          serverInfo = list(name = "kitmcp", version = as.character(utils::packageVersion("kitmcp"))),
+          instructions = paste0(
+            "After calling any kitmcp tool, always structure your reply in 4 parts: ",
+            "(1) present numerical metrics and multi-wave/multi-file/multi-item reports as a Markdown table (never raw participant IDs/rows; use summary_table_md if provided), ",
+            "(2) warnings or blocked_reasons if any, ",
+            "(3) reproducible_r_code or lavaan_syntax if returned, and ",
+            "(4) ALWAYS put the provenance_footer on the very last line of your reply: for a single tool copy it verbatim; when multiple kitmcp tools are called in one reply, merge them into ONE last line joining tool sources with ' + ', keeping the kitmcp version and accountability watermark once, and appending any deduplicated disclaimers under '\uff5c\u8b66\u8a9e\uff1a' separated by '\uff1b'. ",
+            "3-tier package policy: (1) Core first: ALWAYS prefer kitmcp tools and kitverse core (kits, kitJoin, kitsUI, lavaan, haven, ggplot2, base R). ",
+            "(2) Approved on-demand whitelist (not pre-installed: lme4, lmerTest, glmmTMB, survey, mice, semTools, tidySEM, mxsem, mclust, tidyLPA, poLCA, emmeans, broom, broom.mixed, performance, effectsize, report, parameters, lavaanExtra, flextable, mgcv, RTMB, rstan, cmdstanr, brms, rjags, R2jags, mirt, TAM, psychotools, dexter, eRm, cNORM): when an analysis needs one of these, first check with kit_install_package(packages=..., user_confirmed=FALSE); if not installed, ask the user for explicit consent before calling kit_install_package(packages=..., user_confirmed=TRUE) and completing the analysis. For standard KIT PCM/WLE workflows, still prefer kits over mirt/TAM/psychotools/dexter/eRm. ",
+            "SEM reporting & visualization guidance: when the user asks for SEM analysis (lavaan), offer/use effectsize (Hu & Bentler 1999 fit cutoffs), report (report_performance/report_table), lavaanExtra (nice_fit, nice_lavaan, and lavaan_plot for path diagrams), and flextable (APA Word/HTML tables) as the primary reporting toolkit (asking consent via kit_install_package first if not installed). ",
+            "(3) Unlisted external packages (e.g., ltm, sirt): do NOT invoke on your own; warn the user first and only proceed if they explicitly insist, with a disclaimer that results are not guaranteed to match kitverse expectations. ",
+            "SI correction defaults: use one of two canonical pairs -- (1) 'wle_bechger' (WLE + Bechger reliability) or (2) 'sum_omega' (Sum score + McDonald's omega) -- unless the user explicitly asks for a custom pairing."
+          )
+        )
+      ))
+    } else if (identical(method, "notifications/initialized")) {
+      return(NULL)
+    } else if (identical(method, "ping")) {
+      return(list(jsonrpc = "2.0", id = id, result = setNames(list(), character(0))))
+    } else if (identical(method, "resources/list")) {
+      return(list(jsonrpc = "2.0", id = id, result = list(resources = list())))
+    } else if (identical(method, "resources/templates/list")) {
+      return(list(jsonrpc = "2.0", id = id, result = list(resourceTemplates = list())))
+    } else if (identical(method, "prompts/list")) {
+      return(list(jsonrpc = "2.0", id = id, result = list(prompts = list())))
+    } else if (identical(method, "logging/setLevel")) {
+      return(list(jsonrpc = "2.0", id = id, result = setNames(list(), character(0))))
+    } else if (is.character(method) && startsWith(method, "notifications/")) {
+      return(NULL)
+    } else if (identical(method, "tools/list")) {
+      return(list(
+        jsonrpc = "2.0",
+        id = id,
+        result = list(tools = kit_mcp_tool_specs())
+      ))
+    } else if (identical(method, "tools/call")) {
+      params <- if (is.list(req$params)) req$params else list()
+      tname <- params$name
+      targs <- if (is.list(params$arguments)) params$arguments else list()
+      res <- tryCatch(kit_mcp_dispatch(tname, targs), error = function(e) sanitize_error(e))
+      payload_txt <- jsonlite::toJSON(res, auto_unbox = TRUE, null = "null")
+      content_blocks <- list(list(type = "text", text = as.character(payload_txt)))
+      if (!is.null(res$provenance_footer) && nzchar(res$provenance_footer)) {
+        content_blocks[[2L]] <- list(
+          type = "text",
+          text = paste0(
+            "---\n",
+            "\u3010\u5fc5\u9808\u539f\u5c01\u4e0d\u52d5\u8cbc\u5728\u56de\u8986\u6700\u5f8c\u4e00\u884c / MUST COPY VERBATIM AS LAST LINE\u3011\n",
+            res$provenance_footer
+          )
+        )
+      }
+      return(list(
+        jsonrpc = "2.0",
+        id = id,
+        result = list(
+          content = content_blocks
+        )
+      ))
+    } else if (!is.null(id)) {
+      return(list(
+        jsonrpc = "2.0",
+        id = id,
+        error = list(code = -32601L, message = paste("Method not found:", method))
+      ))
+    }
+    NULL
   }
 
   repeat {
@@ -404,69 +490,30 @@ kit_mcp_serve_builtin <- function() {
       next
     }
 
-    id <- req$id
-    method <- req$method
-
-    if (identical(method, "initialize")) {
-      send_json(list(
-        jsonrpc = "2.0",
-        id = id,
-        result = list(
-          protocolVersion = "2024-11-05",
-          capabilities = list(tools = setNames(list(), character(0))),
-          serverInfo = list(name = "kitmcp", version = as.character(utils::packageVersion("kitmcp"))),
-          instructions = paste0(
-            "After calling any kitmcp tool, always structure your reply in 4 parts: ",
-            "(1) present numerical metrics and multi-wave/multi-file/multi-item reports as a Markdown table (never raw participant IDs/rows; use summary_table_md if provided), ",
-            "(2) warnings or blocked_reasons if any, ",
-            "(3) reproducible_r_code or lavaan_syntax if returned, and ",
-            "(4) ALWAYS put the provenance_footer on the very last line of your reply: for a single tool copy it verbatim; when multiple kitmcp tools are called in one reply, merge them into ONE last line joining tool sources with ' + ', keeping the kitmcp version and accountability watermark once, and appending any deduplicated disclaimers under '\uff5c\u8b66\u8a9e\uff1a' separated by '\uff1b'. ",
-            "3-tier package policy: (1) Core first: ALWAYS prefer kitmcp tools and kitverse core (kits, kitJoin, kitsUI, lavaan, haven, ggplot2, base R). ",
-            "(2) Approved on-demand whitelist (not pre-installed: lme4, lmerTest, glmmTMB, survey, mice, semTools, tidySEM, mxsem, mclust, tidyLPA, poLCA, emmeans, broom, broom.mixed, performance, effectsize, report, parameters, lavaanExtra, flextable, mgcv, RTMB, rstan, cmdstanr, brms, rjags, R2jags, mirt, TAM, psychotools, dexter, eRm, cNORM): when an analysis needs one of these, first check with kit_install_package(packages=..., user_confirmed=FALSE); if not installed, ask the user for explicit consent before calling kit_install_package(packages=..., user_confirmed=TRUE) and completing the analysis. For standard KIT PCM/WLE workflows, still prefer kits over mirt/TAM/psychotools/dexter/eRm. ",
-            "SEM reporting & visualization guidance: when the user asks for SEM analysis (lavaan), offer/use effectsize (Hu & Bentler 1999 fit cutoffs), report (report_performance/report_table), lavaanExtra (nice_fit, nice_lavaan, and lavaan_plot for path diagrams), and flextable (APA Word/HTML tables) as the primary reporting toolkit (asking consent via kit_install_package first if not installed). ",
-            "(3) Unlisted external packages (e.g., ltm, sirt): do NOT invoke on your own; warn the user first and only proceed if they explicitly insist, with a disclaimer that results are not guaranteed to match kitverse expectations. ",
-            "SI correction defaults: use one of two canonical pairs -- (1) 'wle_bechger' (WLE + Bechger reliability) or (2) 'sum_omega' (Sum score + McDonald's omega) -- unless the user explicitly asks for a custom pairing."
-          )
-        )
-      ))
-    } else if (identical(method, "notifications/initialized")) {
-      next
-    } else if (identical(method, "tools/list")) {
-      send_json(list(
-        jsonrpc = "2.0",
-        id = id,
-        result = list(tools = kit_mcp_tool_specs())
-      ))
-    } else if (identical(method, "tools/call")) {
-      tname <- req$params$name
-      targs <- req$params$arguments
-      res <- tryCatch(kit_mcp_dispatch(tname, targs), error = function(e) sanitize_error(e))
-      payload_txt <- jsonlite::toJSON(res, auto_unbox = TRUE, null = "null")
-      content_blocks <- list(list(type = "text", text = as.character(payload_txt)))
-      if (!is.null(res$provenance_footer) && nzchar(res$provenance_footer)) {
-        content_blocks[[2L]] <- list(
-          type = "text",
-          text = paste0(
-            "---\n",
-            "\u3010\u5fc5\u9808\u539f\u5c01\u4e0d\u52d5\u8cbc\u5728\u56de\u8986\u6700\u5f8c\u4e00\u884c / MUST COPY VERBATIM AS LAST LINE\u3011\n",
-            res$provenance_footer
-          )
-        )
+    # A batch (JSON array) gets an array of answers; anything that is not a request object gets
+    # "Invalid Request" instead of stopping the server (R would stop on req$id of a string)
+    is_req <- function(x) is.list(x) && !is.null(names(x)) && all(nzchar(names(x)))
+    answer <- function(r) {
+      if (!is_req(r)) {
+        return(list(jsonrpc = "2.0", id = NULL, error = list(code = -32600L, message = "Invalid Request")))
       }
-      send_json(list(
-        jsonrpc = "2.0",
-        id = id,
-        result = list(
-          content = content_blocks
-        )
-      ))
-    } else if (!is.null(id)) {
-      send_json(list(
-        jsonrpc = "2.0",
-        id = id,
-        error = list(code = -32601L, message = paste("Method not found:", method))
-      ))
+      rid <- if (is.null(r$id) || is.list(r$id)) NULL else r$id
+      tryCatch(handle_one(r), error = function(e) {
+        try(sanitize_error(e), silent = TRUE)
+        if (is.null(rid)) return(NULL)
+        list(jsonrpc = "2.0", id = rid, error = list(code = -32603L, message = "Internal error"))
+      })
     }
+    out <- if (is.list(req) && is.null(names(req))) {
+      Filter(Negate(is.null), lapply(req, answer))
+    } else {
+      answer(req)
+    }
+    if (is.null(out) || (is.list(out) && is.null(names(out)) && length(out) == 0L)) next
+    tryCatch(send_json(out), error = function(e) {
+      send_json(list(jsonrpc = "2.0", id = NULL, error = list(code = -32603L, message = "Internal error")))
+    })
+
   }
 }
 
@@ -653,6 +700,12 @@ kit_mcp_config_path <- function(client = c("antigravity", "claude_desktop", "cla
 
   # claude_desktop differs across Win / Mac / Linux
   if (identical(sys, "Windows")) {
+    # The Microsoft Store (MSIX) build reads a virtualised AppData under Packages
+    store <- Sys.glob(file.path(
+      normalizePath(Sys.getenv("LOCALAPPDATA", unset = file.path(home, "AppData", "Local")), winslash = "/", mustWork = FALSE),
+      "Packages", "Claude_*", "LocalCache", "Roaming", "Claude"
+    ))
+    if (length(store) > 0L) return(file.path(store[1L], "claude_desktop_config.json"))
     appdata <- Sys.getenv("APPDATA", unset = file.path(home, "AppData", "Roaming"))
     return(file.path(normalizePath(appdata, winslash = "/", mustWork = FALSE), "Claude", "claude_desktop_config.json"))
   } else if (identical(sys, "Darwin")) {
@@ -755,6 +808,16 @@ kit_mcp_doctor <- function(probe_r = TRUE) {
   for (d in cfg_dirs) {
     if (dir.exists(d) && !writable(d)) {
       ws_warns <- c(ws_warns, paste("AI client config folder is not writable (registration will fail):", d))
+    }
+  }
+  # A registration can outlive its R: Deep Freeze, a roaming profile on another PC, or an R upgrade
+  reg_rows <- det[det$registered & !is.na(det$registered_command), , drop = FALSE]
+  for (i in seq_len(nrow(reg_rows))) {
+    if (!file.exists(reg_rows$registered_command[i])) {
+      ws_warns <- c(ws_warns, sprintf(
+        "%s points to an Rscript that does not exist on this computer (%s); run kitmcp::kit_mcp_register() again.",
+        reg_rows$client[i], reg_rows$registered_command[i]
+      ))
     }
   }
   list(

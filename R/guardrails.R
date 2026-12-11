@@ -168,7 +168,44 @@ kit_workspace_roots <- function() {
   }
   wd <- tryCatch(kit_clean_path(getwd()), error = function(e) "")
   if (nzchar(wd) && !kit_is_system_dir(wd)) return(wd)
-  kit_user_home()
+  unique(c(kit_user_home(), kit_user_known_folders()))
+}
+
+# Desktop, Documents and Downloads where Windows really keeps them: computer labs redirect them to
+# H:/ or a network share, and OneDrive moves them; then they are not inside USERPROFILE.
+kit_user_known_folders <- function() {
+  if (.Platform$OS.type != "windows") return(character(0))
+  expand <- function(x) {
+    x <- as.character(x)
+    for (v in regmatches(x, gregexpr("%[^%]+%", x))[[1L]]) {
+      val <- Sys.getenv(gsub("%", "", v, fixed = TRUE), unset = "")
+      if (nzchar(val)) x <- sub(v, val, x, fixed = TRUE)
+    }
+    x
+  }
+  out <- character(0)
+  reg <- tryCatch(
+    utils::readRegistry("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders", hive = "HCU"),
+    error = function(e) NULL
+  )
+  if (is.list(reg)) {
+    for (k in c("Desktop", "Personal", "{374DE290-123F-4565-9164-39C4925E467B}")) {
+      if (!is.null(reg[[k]])) out <- c(out, expand(reg[[k]]))
+    }
+  }
+  for (v in c("OneDrive", "OneDriveCommercial", "OneDriveConsumer")) {
+    val <- Sys.getenv(v, unset = "")
+    if (nzchar(val)) out <- c(out, val)
+  }
+  out <- out[nzchar(out) & !grepl("%", out, fixed = TRUE)]
+  out <- vapply(out, kit_clean_path, character(1), USE.NAMES = FALSE)
+  # Folders already inside the home folder add nothing
+  home <- kit_path_compare_key(kit_user_home())
+  keep <- vapply(out, function(p) {
+    k <- kit_path_compare_key(p)
+    !(identical(k, home) || startsWith(k, paste0(home, "/")))
+  }, logical(1))
+  unique(out[keep])
 }
 
 # The blocked message for a path outside the workspace, with what the user can do about it
