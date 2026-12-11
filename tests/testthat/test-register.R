@@ -56,6 +56,35 @@ test_that("kit_mcp_register aborts safely on malformed JSON without overwriting"
   expect_equal(readLines(bad_cfg), "{ broken json")
 })
 
+test_that("kit_mcp_register treats 0-byte and whitespace-only JSON configs as empty list", {
+  tmp <- tempfile("kitmcp_emptyjson_")
+  dir.create(tmp)
+  on.exit(unlink(tmp, recursive = TRUE), add = TRUE)
+
+  # 1. 0-byte empty file (e.g. fresh Antigravity mcp_config.json)
+  empty_cfg <- file.path(tmp, "mcp_config.json")
+  file.create(empty_cfg)
+  expect_equal(file.info(empty_cfg)$size, 0)
+
+  r1 <- kit_mcp_register(clients = "antigravity", backup = FALSE, config_paths = list(antigravity = empty_cfg))
+  expect_equal(r1$status, "ok")
+  expect_equal(r1$registered, "antigravity")
+  parsed1 <- jsonlite::read_json(empty_cfg, simplifyVector = FALSE)
+  expect_true(!is.null(parsed1$mcpServers$kitmcp))
+
+  # 2. Whitespace + UTF-8 BOM only file
+  ws_cfg <- file.path(tmp, "ws_config.json")
+  con <- file(ws_cfg, open = "wb")
+  writeBin(c(as.raw(c(0xef, 0xbb, 0xbf)), charToRaw("   \r\n\t  ")), con)
+  close(con)
+
+  r2 <- kit_mcp_register(clients = "claude_desktop", backup = FALSE, config_paths = list(claude_desktop = ws_cfg))
+  expect_equal(r2$status, "ok")
+  expect_equal(r2$registered, "claude_desktop")
+  parsed2 <- jsonlite::read_json(ws_cfg, simplifyVector = FALSE)
+  expect_true(!is.null(parsed2$mcpServers$kitmcp))
+})
+
 test_that("kit_mcp_register safely merges and unregisters Codex TOML", {
   tmp <- tempfile("kitmcp_toml_")
   dir.create(tmp)

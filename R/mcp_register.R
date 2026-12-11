@@ -277,6 +277,20 @@ ktv_toml_strip_kitmcp <- function(lines) {
   out
 }
 
+ktv_read_json_config <- function(path) {
+  if (!file.exists(path)) return(list())
+  sz <- file.info(path)$size
+  raw_txt <- if (!is.na(sz) && sz == 0) {
+    ""
+  } else {
+    tryCatch(paste(readLines(path, warn = FALSE, encoding = "UTF-8"), collapse = "\n"), error = function(e) NULL)
+  }
+  if (is.null(raw_txt)) return(NULL)
+  raw_txt <- sub("^\ufeff", "", raw_txt)
+  if (!nzchar(trimws(raw_txt))) return(list())
+  tryCatch(jsonlite::fromJSON(raw_txt, simplifyVector = FALSE), error = function(e) NULL)
+}
+
 ktv_registered_command <- function(client, path) {
   if (!file.exists(path)) return(NA_character_)
   if (identical(client, "codex")) {
@@ -290,7 +304,7 @@ ktv_registered_command <- function(client, path) {
     if (length(cmd_ln) == 0L) return(NA_character_)
     return(sub('^command\\s*=\\s*"(.*)"$', "\\1", trimws(cmd_ln[1L])))
   }
-  obj <- tryCatch(jsonlite::read_json(path, simplifyVector = FALSE), error = function(e) NULL)
+  obj <- ktv_read_json_config(path)
   if (is.list(obj) && is.list(obj$mcpServers) && is.list(obj$mcpServers$kitmcp) && !is.null(obj$mcpServers$kitmcp$command)) {
     return(as.character(obj$mcpServers$kitmcp$command))
   }
@@ -502,11 +516,7 @@ kit_mcp_register <- function(clients = "auto",
         }
       }
     } else {
-      obj <- if (file.exists(cfg)) {
-        tryCatch(jsonlite::read_json(cfg, simplifyVector = FALSE), error = function(e) NULL)
-      } else {
-        list()
-      }
+      obj <- ktv_read_json_config(cfg)
       if (is.null(obj) || !is.list(obj)) {
         skipped <<- c(skipped, cl)
         action <- "skipped_invalid_json"
@@ -589,7 +599,7 @@ kit_mcp_unregister <- function(clients = "all",
         if (ktv_atomic_write(new_lines, cfg, backup = backup)) removed <- c(removed, cl)
       }
     } else {
-      obj <- tryCatch(jsonlite::read_json(cfg, simplifyVector = FALSE), error = function(e) NULL)
+      obj <- ktv_read_json_config(cfg)
       if (is.list(obj) && is.list(obj$mcpServers) && !is.null(obj$mcpServers$kitmcp)) {
         obj$mcpServers$kitmcp <- NULL
         json_txt <- as.character(jsonlite::toJSON(obj, pretty = TRUE, auto_unbox = TRUE))
