@@ -81,8 +81,16 @@ kit_clean_path <- function(path) {
   kit_mark_utf8(norm)
 }
 
-kit_path_compare_key <- function(path) {
+kit_path_compare_key <- function(path, .depth = 0L) {
   norm <- sub("/+$", "", kit_clean_path(path))
+  # A link whose target does not exist: judge where it points, since writing to it writes there
+  if (nzchar(norm) && !file.exists(norm) && .depth < 8L) {
+    lk <- Sys.readlink(norm)
+    if (!is.na(lk) && nzchar(lk)) {
+      tgt <- if (grepl("^(/|[A-Za-z]:)", lk)) lk else file.path(dirname(norm), lk)
+      return(kit_path_compare_key(tgt, .depth = .depth + 1L))
+    }
+  }
   # A file or out_dir that does not exist yet is not resolved by normalizePath() (symlinks such
   # as macOS /var -> /private/var, Windows 8.3 short names), while the workspace root is. Resolve
   # the nearest existing parent and put the rest back on.
@@ -179,7 +187,8 @@ kit_workspace_roots <- function() {
     # On Windows ";" separates; a lone "C" from "C:/x" split on ":" cannot happen there
     parts <- trimws(parts)
     parts <- parts[nzchar(parts)]
-    return(vapply(parts, kit_clean_path, character(1), USE.NAMES = FALSE))
+    # Only separators (" ; "): as if it were not set, not a folder called "NA"
+    if (length(parts) > 0L) return(vapply(parts, kit_clean_path, character(1), USE.NAMES = FALSE))
   }
   wd <- tryCatch(kit_clean_path(getwd()), error = function(e) "")
   if (nzchar(wd) && !kit_is_system_dir(wd)) return(wd)

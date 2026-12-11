@@ -463,13 +463,10 @@ kit_mcp_serve_builtin <- function() {
           )
         )
       }
-      return(list(
-        jsonrpc = "2.0",
-        id = id,
-        result = list(
-          content = content_blocks
-        )
-      ))
+      result <- list(content = content_blocks)
+      # An internal error (not a refusal with reasons) is a failed tool call
+      if (is.list(res) && is.list(res$data) && !is.null(res$data$error_code)) result$isError <- TRUE
+      return(list(jsonrpc = "2.0", id = id, result = result))
     } else if (!is.null(id)) {
       return(list(
         jsonrpc = "2.0",
@@ -503,8 +500,16 @@ kit_mcp_serve_builtin <- function() {
     # "Invalid Request" instead of stopping the server (R would stop on req$id of a string)
     is_req <- function(x) is.list(x) && !is.null(names(x)) && all(nzchar(names(x)))
     answer <- function(r) {
-      if (!is_req(r)) {
-        return(list(jsonrpc = "2.0", id = NULL, error = list(code = -32600L, message = "Invalid Request")))
+      invalid <- list(jsonrpc = "2.0", id = NULL, error = list(code = -32600L, message = "Invalid Request"))
+      if (!is_req(r)) return(invalid)
+      # An id must be a string or a number
+      if (!is.null(r[["id"]]) && !((is.character(r[["id"]]) || is.numeric(r[["id"]])) && length(r[["id"]]) == 1L)) {
+        return(invalid)
+      }
+      # A request without an id is a notification: never answered
+      if (!("id" %in% names(r))) {
+        try(handle_one(r), silent = TRUE)
+        return(NULL)
       }
       rid <- if (is.null(r[["id"]]) || is.list(r[["id"]])) NULL else r[["id"]]
       tryCatch(handle_one(r), error = function(e) {
@@ -513,7 +518,10 @@ kit_mcp_serve_builtin <- function() {
         list(jsonrpc = "2.0", id = rid, error = list(code = -32603L, message = "Internal error"))
       })
     }
-    out <- if (is.list(req) && is.null(names(req))) {
+    out <- if (is.list(req) && is.null(names(req)) && length(req) == 0L) {
+      # An empty batch is one Invalid Request
+      list(jsonrpc = "2.0", id = NULL, error = list(code = -32600L, message = "Invalid Request"))
+    } else if (is.list(req) && is.null(names(req))) {
       Filter(Negate(is.null), lapply(req, answer))
     } else {
       answer(req)
@@ -726,9 +734,14 @@ kit_mcp_config_path <- function(client = c("antigravity", "claude_desktop", "cla
       normalizePath(Sys.getenv("LOCALAPPDATA", unset = file.path(home, "AppData", "Local")), winslash = "/", mustWork = FALSE),
       "Packages", "Claude_*", "LocalCache", "Roaming", "Claude"
     ))
-    if (length(store) > 0L) return(file.path(store[1L], "claude_desktop_config.json"))
     appdata <- Sys.getenv("APPDATA", unset = file.path(home, "AppData", "Roaming"))
-    return(file.path(normalizePath(appdata, winslash = "/", mustWork = FALSE), "Claude", "claude_desktop_config.json"))
+    classic <- file.path(normalizePath(appdata, winslash = "/", mustWork = FALSE), "Claude", "claude_desktop_config.json")
+    # A Store folder left from an earlier install must not win over the normal app: use it when it
+    # has a config, or when the normal app has none
+    store_cfg <- file.path(store, "claude_desktop_config.json")
+    if (any(file.exists(store_cfg))) return(store_cfg[file.exists(store_cfg)][1L])
+    if (length(store) > 0L && !file.exists(classic)) return(store_cfg[1L])
+    return(classic)
   } else if (identical(sys, "Darwin")) {
     return(file.path(home, "Library", "Application Support", "Claude", "claude_desktop_config.json"))
   } else {
@@ -834,7 +847,18 @@ kit_mcp_doctor <- function(probe_r = TRUE) {
   # A registration can outlive its R: Deep Freeze, a roaming profile on another PC, or an R upgrade
   reg_rows <- det[det$registered & !is.na(det$registered_command), , drop = FALSE]
   for (i in seq_len(nrow(reg_rows))) {
-    if (!file.exists(reg_rows$registered_command[i])) {
+    cmd <- reg_rows$registered_command[i]
+    # A bare "Rscript" is found on PATH
+    if (!grepl("[/\\\\]", cmd) && nzchar(Sys.which(cmd))) next
+    libs <- ktv_registered_lib_paths(reg_rows$client[i], reg_rows$config_path[i])
+    gone <- libs[!dir.exists(libs)]
+    if (length(gone) > 0L) {
+      ws_warns <- c(ws_warns, sprintf(
+        "%s loads kitmcp from a library that no longer exists (%s); run kitmcp::kit_mcp_register() again.",
+        reg_rows$client[i], paste(gone, collapse = ", ")
+      ))
+    }
+    if (!file.exists(cmd)) {
       ws_warns <- c(ws_warns, sprintf(
         "%s points to an Rscript that does not exist on this computer (%s); run kitmcp::kit_mcp_register() again.",
         reg_rows$client[i], reg_rows$registered_command[i]

@@ -53,18 +53,25 @@ ktv_probe_rscript <- function(rscript_path) {
   }, add = TRUE)
   Sys.unsetenv(env_vars)
 
-  tryCatch(
+  res_probe <- tryCatch(
     suppressWarnings(system2(
       rscript_path,
       args = c(
         "--vanilla", "--slave", "-e",
-        shQuote("cat(as.character(getRversion()), if (all(vapply(c('kitmcp','kits','haven','jsonlite','callr','lavaan'), requireNamespace, logical(1), quietly=TRUE))) as.character(utils::packageVersion('kitmcp')) else '', .libPaths()[1L], sep='|')")
+        shQuote("cat('KITPROBE', as.character(getRversion()), if (all(vapply(c('kitmcp','kits','haven','jsonlite','callr','lavaan'), requireNamespace, logical(1), quietly=TRUE))) as.character(utils::packageVersion('kitmcp')) else '', .libPaths()[1L], sep='|')")
       ),
       stdout = TRUE,
-      stderr = FALSE
+      stderr = FALSE,
+      # An R that AppLocker holds or that hangs must not stop registration
+      timeout = 60
     )),
     error = function(e) character(0)
   )
+  # Another R prints "WARNING: ignoring environment value of R_HOME" on stdout, without a line
+  # break: keep only what follows the marker
+  txt <- paste(res_probe, collapse = "\n")
+  if (!grepl("KITPROBE|", txt, fixed = TRUE)) return(character(0))
+  sub("^.*KITPROBE\\|", "", txt)
 }
 
 # R homes the R installer recorded in the registry (current user and machine, 64- and 32-bit
@@ -401,27 +408,52 @@ ktv_read_json_config <- function(path) {
   if (is.null(raw_txt)) return(NULL)
   raw_txt <- sub("^\ufeff", "", raw_txt)
   if (!nzchar(trimws(raw_txt))) return(list())
-  tryCatch(jsonlite::fromJSON(raw_txt, simplifyVector = FALSE), error = function(e) NULL)
+  obj <- tryCatch(jsonlite::fromJSON(raw_txt, simplifyVector = FALSE),
+                  error = function(e) NULL)
+  # A file that is not a JSON object (or whose mcpServers is a list, not an object) is not a
+  # config kitmcp understands: leave it alone instead of turning it into an object
+  if (is.list(obj) && length(obj) > 0L && is.null(names(obj))) return(NULL)
+  if (is.list(obj) && is.list(obj$mcpServers) && length(obj$mcpServers) > 0L && is.null(names(obj$mcpServers))) return(NULL)
+  obj
 }
 
 ktv_registered_command <- function(client, path) {
   if (!file.exists(path)) return(NA_character_)
   if (identical(client, "codex")) {
     lines <- tryCatch(readLines(path, warn = FALSE, encoding = "UTF-8"), error = function(e) character(0))
-    idx <- which(trimws(lines) == "[mcp_servers.kitmcp]")
+    hdr <- trimws(sub("\\s#[^\"']*$", "", lines))
+    idx <- which(grepl("^\\[\\s*mcp_servers\\s*\\.\\s*(\"kitmcp\"|'kitmcp'|kitmcp)\\s*\\]$", hdr))
     if (length(idx) == 0L) return(NA_character_)
-    sub_lines <- lines[seq(idx[1L] + 1L, length(lines))]
+    sub_lines <- lines[seq(idx[1L] + 1L, length.out = max(0L, length(lines) - idx[1L]))]
     next_hdr <- which(grepl("^\\[", trimws(sub_lines)))
     if (length(next_hdr) > 0L) sub_lines <- sub_lines[seq_len(next_hdr[1L] - 1L)]
-    cmd_ln <- grep("^command\\s*=", trimws(sub_lines), value = TRUE)
-    if (length(cmd_ln) == 0L) return(NA_character_)
-    return(sub('^command\\s*=\\s*"(.*)"$', "\\1", trimws(cmd_ln[1L])))
+    m <- regmatches(trimws(sub_lines), regexec('^command\\s*=\\s*"((\\\\.|[^"\\\\])*)"', trimws(sub_lines)))
+    m <- Filter(function(x) length(x) >= 2L, m)
+    if (length(m) == 0L) return(NA_character_)
+    return(gsub('\\\\(.)', "\\1", m[[1L]][2L]))
   }
   obj <- ktv_read_json_config(path)
   if (is.list(obj) && is.list(obj$mcpServers) && is.list(obj$mcpServers$kitmcp) && !is.null(obj$mcpServers$kitmcp$command)) {
     return(as.character(obj$mcpServers$kitmcp$command))
   }
   NA_character_
+}
+
+#' The library folders a registered entry puts first (.libPaths(c("...")) in its -e expression)
+#' @noRd
+ktv_registered_lib_paths <- function(client, path) {
+  if (is.na(path) || !file.exists(path)) return(character(0))
+  txt <- if (identical(client, "codex")) {
+    paste(tryCatch(readLines(path, warn = FALSE, encoding = "UTF-8"), error = function(e) ""), collapse = "\n")
+  } else {
+    obj <- ktv_read_json_config(path)
+    a <- if (is.list(obj) && is.list(obj$mcpServers) && is.list(obj$mcpServers[["kitmcp"]])) obj$mcpServers[["kitmcp"]]$args else NULL
+    paste(unlist(a), collapse = " ")
+  }
+  m <- regmatches(txt, regexpr("\\.libPaths\\(c\\(([^)]*)\\)", txt))
+  if (length(m) == 0L) return(character(0))
+  q <- regmatches(m, gregexpr('\\\\?"([^"\\\\]*)\\\\?"', m))[[1L]]
+  unique(gsub('^\\\\?"|\\\\?"$', "", q))
 }
 
 ktv_is_registered_file <- function(client, path) {
@@ -498,7 +530,20 @@ ktv_atomic_write <- function(lines, path, backup = TRUE) {
     if (!dir.exists(parent)) stop("cannot create directory ", parent)
     tmp <- tempfile(pattern = ".kitmcp_tmp_", tmpdir = parent)
     on.exit(if (file.exists(tmp)) unlink(tmp), add = TRUE)
-    writeLines(enc2utf8(lines), tmp, useBytes = TRUE)
+    made_tmp <- tryCatch({ writeLines(enc2utf8(lines), tmp, useBytes = TRUE); TRUE },
+                         error = function(e) FALSE, warning = function(w) FALSE)
+    if (!isTRUE(made_tmp)) {
+      # The folder is read-only but the file may not be (a managed profile): write it in place
+      if (file.exists(path) && file.access(path, 2L) == 0L) {
+        old_txt <- tryCatch(readLines(path, warn = FALSE, encoding = "UTF-8"), error = function(e) NULL)
+        if (identical(old_txt, enc2utf8(lines))) return(TRUE)
+        con <- file(path, open = "wb")
+        on.exit(try(close(con), silent = TRUE), add = TRUE)
+        writeLines(enc2utf8(lines), con, useBytes = TRUE)
+        return(TRUE)
+      }
+      stop("cannot write in ", parent)
+    }
     if (file.exists(path)) {
       # Nothing to change: do not rewrite, and do not overwrite the backup with the same text
       same <- tryCatch(identical(unname(tools::md5sum(tmp)), unname(tools::md5sum(path))),

@@ -433,3 +433,63 @@ test_that("the registered command keeps the upgrade-proof path", {
   expect_identical(e$command, kitmcp:::ktv_current_rscript())
   expect_null(e$env$R_LIBS_USER)
 })
+
+# ---- Red-team round 4, minor ----
+
+test_that("protocol details: empty batch, notifications, odd ids, isError", {
+  skip_on_cran()
+  lib <- dirname(system.file(package = "kitmcp"))
+  inp <- tempfile(); out <- tempfile()
+  writeLines(c('[]', '{"jsonrpc":"2.0","method":"ping"}', '{"jsonrpc":"2.0","id":{"a":1},"method":"ping"}',
+               '{"jsonrpc":"2.0","id":7,"method":"ping"}'), inp)
+  expr <- sprintf(".libPaths(c(%s, .libPaths())); kitmcp::kit_mcp_serve(engine = 'builtin')", deparse(lib))
+  system2(file.path(R.home("bin"), "Rscript"), c("--vanilla", "-e", shQuote(expr)), stdin = inp, stdout = out, stderr = FALSE)
+  res <- lapply(readLines(out, warn = FALSE), jsonlite::fromJSON, simplifyVector = FALSE)
+  expect_length(res, 3L)  # [] -> one error; notification -> nothing; object id -> error; 7 -> result
+  expect_equal(res[[1]]$error$code, -32600)
+  expect_equal(res[[2]]$error$code, -32600)
+  expect_equal(res[[3]]$id, 7)
+})
+
+test_that("a KITMCP_ROOT of only separators falls back to the default folders", {
+  old <- Sys.getenv("KITMCP_ROOT", unset = NA)
+  on.exit(if (is.na(old)) Sys.unsetenv("KITMCP_ROOT") else Sys.setenv(KITMCP_ROOT = old), add = TRUE)
+  Sys.setenv(KITMCP_ROOT = paste0(" ", .Platform$path.sep, " "))
+  r <- kitmcp:::kit_workspace_roots()
+  expect_true(length(r) >= 1L)
+  expect_false(any(is.na(r) | r == "NA"))
+})
+
+test_that("a dangling symlink is judged by where it points", {
+  skip_on_os("windows")
+  ws <- tempfile("kitws_"); dir.create(ws); out <- tempfile("kitout_")
+  on.exit(unlink(c(ws, out), recursive = TRUE), add = TRUE)
+  lnk <- file.path(ws, "out.jasp"); file.symlink(file.path(out, "x.jasp"), lnk)
+  expect_false(startsWith(kitmcp:::kit_path_compare_key(lnk), kitmcp:::kit_path_compare_key(ws)))
+})
+
+test_that("a writable config in a read-only folder is still written", {
+  skip_on_os("windows")
+  d <- tempfile("kitro_"); dir.create(d)
+  f <- file.path(d, "c.json"); writeLines("{}", f)
+  Sys.chmod(d, "555")
+  on.exit({ Sys.chmod(d, "755"); unlink(d, recursive = TRUE) }, add = TRUE)
+  expect_true(isTRUE(kitmcp:::ktv_atomic_write('{"a": 1}', f, backup = FALSE)))
+  expect_identical(readLines(f), '{"a": 1}')
+})
+
+test_that("Codex command with a comment and quoted header is read; JSON arrays are left alone", {
+  d <- tempfile("kitcx_"); dir.create(d); on.exit(unlink(d, recursive = TRUE), add = TRUE)
+  f <- file.path(d, "c.toml")
+  writeLines(c('[ mcp_servers."kitmcp" ]  # mine', 'command = "C:/R/bin/Rscript.exe"  # comment'), f)
+  expect_identical(kitmcp:::ktv_registered_command("codex", f), "C:/R/bin/Rscript.exe")
+  j <- file.path(d, "a.json"); writeLines("[1, 2]", j)
+  expect_null(kitmcp:::ktv_read_json_config(j))
+  j2 <- file.path(d, "b.json"); writeLines('{"mcpServers": [1]}', j2)
+  expect_null(kitmcp:::ktv_read_json_config(j2))
+})
+
+test_that("the R probe reads its answer even after a warning on stdout", {
+  p <- kitmcp:::ktv_probe_rscript(file.path(R.home("bin"), if (.Platform$OS.type == "windows") "Rscript.exe" else "Rscript"))
+  expect_match(p, paste0("^", gsub(".", "\\.", as.character(getRversion()), fixed = TRUE), "\\|"))
+})
