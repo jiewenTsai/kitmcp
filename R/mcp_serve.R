@@ -474,6 +474,10 @@ kit_mcp_serve <- function(engine = c("auto", "mcptools", "builtin")) {
   engine <- match.arg(engine)
   kit_ensure_utf8_locale()
   Sys.setenv(KITMCP_PERSIST_ARTIFACTS = "1")
+  if (!nzchar(Sys.getenv("KITMCP_OUTPUT_DIR", unset = ""))) {
+    out_default <- kit_default_output_dir()
+    if (nzchar(out_default)) Sys.setenv(KITMCP_OUTPUT_DIR = out_default)
+  }
   use_posit <- (engine == "mcptools") ||
     (engine == "auto" && requireNamespace("mcptools", quietly = TRUE) && requireNamespace("ellmer", quietly = TRUE))
 
@@ -691,10 +695,7 @@ kit_mcp_config <- function(client = c("antigravity", "claude_desktop", "claude_c
     entry$env$LC_CTYPE <- "en_US.UTF-8"
   }
 
-  toml_esc <- function(s) {
-    s <- gsub("\\\\", "\\\\\\\\", s)
-    gsub('"', '\\\\"', s, fixed = TRUE)
-  }
+  toml_esc <- ktv_toml_escape
 
   if (client == "codex") {
     lines <- c(

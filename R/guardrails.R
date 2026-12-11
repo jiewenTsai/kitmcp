@@ -126,7 +126,13 @@ kit_user_home <- function() {
 kit_is_system_dir <- function(dir) {
   if (is.null(dir) || is.na(dir) || !nzchar(dir)) return(TRUE)
   key <- kit_path_compare_key(dir)
-  if (grepl("^([a-z]:)?/?$", key) || identical(key, "")) return(TRUE)
+  # Only the system drive's root counts: D:/, E:/ (USB) and H:/ (network home) are where lab
+  # students keep data
+  if (identical(key, "") || identical(key, "/")) return(TRUE)
+  if (.Platform$OS.type == "windows") {
+    sysdrive <- tolower(sub("[/\\\\]+$", "", Sys.getenv("SystemDrive", unset = "C:")))
+    if (key %in% c(sysdrive, paste0(sysdrive, "/"))) return(TRUE)
+  }
   sys_dirs <- c(R.home())
   if (.Platform$OS.type == "windows") {
     sys_dirs <- c(

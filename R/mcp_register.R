@@ -260,7 +260,8 @@ ktv_mcp_entry <- function(lib_paths = NULL, workspace = NULL, rscript = ktv_curr
 
 ktv_toml_escape <- function(s) {
   s <- gsub("\\\\", "\\\\\\\\", s)
-  gsub('"', '\\\\"', s, fixed = TRUE)
+  # fixed = TRUE inserts the replacement literally: one backslash, then the quote
+  gsub('"', '\\"', s, fixed = TRUE)
 }
 
 ktv_toml_section_block <- function(entry) {
@@ -404,12 +405,24 @@ ktv_atomic_write <- function(lines, path, backup = TRUE) {
     parent <- dirname(path)
     if (!dir.exists(parent)) dir.create(parent, recursive = TRUE, showWarnings = FALSE)
     if (!dir.exists(parent)) stop("cannot create directory ", parent)
-    if (isTRUE(backup) && file.exists(path)) {
-      suppressWarnings(file.copy(path, paste0(path, ".bak"), overwrite = TRUE))
-    }
     tmp <- tempfile(pattern = ".kitmcp_tmp_", tmpdir = parent)
     on.exit(if (file.exists(tmp)) unlink(tmp), add = TRUE)
     writeLines(enc2utf8(lines), tmp, useBytes = TRUE)
+    if (file.exists(path)) {
+      # Nothing to change: do not rewrite, and do not overwrite the backup with the same text
+      same <- tryCatch(identical(unname(tools::md5sum(tmp)), unname(tools::md5sum(path))),
+                       error = function(e) FALSE)
+      if (isTRUE(same)) return(TRUE)
+      if (isTRUE(backup)) {
+        # The first copy kitmcp ever saw is kept once and never overwritten
+        orig <- paste0(path, ".kitmcp-orig.bak")
+        if (!file.exists(orig)) suppressWarnings(file.copy(path, orig, copy.mode = TRUE))
+        suppressWarnings(file.copy(path, paste0(path, ".bak"), overwrite = TRUE, copy.mode = TRUE))
+      }
+      # Keep the file's permissions (e.g. 600 on ~/.claude.json)
+      mode <- file.info(path)$mode
+      if (!is.na(mode)) suppressWarnings(Sys.chmod(tmp, mode, use_umask = FALSE))
+    }
     ok <- suppressWarnings(file.rename(tmp, path))
     if (!isTRUE(ok)) {
       ok <- suppressWarnings(file.copy(tmp, path, overwrite = TRUE))
@@ -420,6 +433,12 @@ ktv_atomic_write <- function(lines, path, backup = TRUE) {
   }, error = function(e) structure(FALSE, error = conditionMessage(e)),
      warning = function(w) structure(FALSE, error = conditionMessage(w)))
   res
+}
+
+# Other apps' settings must survive the round trip: full number precision, null stays null
+ktv_to_json <- function(obj) {
+  as.character(jsonlite::toJSON(obj, pretty = TRUE, auto_unbox = TRUE, digits = NA,
+                                null = "null", na = "null"))
 }
 
 ktv_write_fail_hint <- function(cl, cfg) {
@@ -466,21 +485,31 @@ ktv_rule_block <- function() {
   )
 }
 
+# Removes kitmcp rule blocks. Returns NULL (leave the file alone) when the markers are not in
+# start/end pairs: stripping from a lone start marker to the end of the file deleted the user's
+# own rules.
 ktv_rule_strip <- function(lines) {
   if (length(lines) == 0L) return(character(0))
+  tr <- trimws(lines)
+  is_start <- tr == "<!-- kitmcp-rule:start -->"
+  is_end <- tr == "<!-- kitmcp-rule:end -->"
+  depth <- 0L
+  for (i in seq_along(tr)) {
+    if (is_start[i]) {
+      if (depth != 0L) return(NULL)
+      depth <- 1L
+    } else if (is_end[i]) {
+      if (depth != 1L) return(NULL)
+      depth <- 0L
+    }
+  }
+  if (depth != 0L) return(NULL)
   out <- character(0)
   skip <- FALSE
-  for (ln in lines) {
-    tr <- trimws(ln)
-    if (identical(tr, "<!-- kitmcp-rule:start -->")) {
-      skip <- TRUE
-      next
-    }
-    if (identical(tr, "<!-- kitmcp-rule:end -->")) {
-      skip <- FALSE
-      next
-    }
-    if (!skip) out <- c(out, ln)
+  for (i in seq_along(lines)) {
+    if (is_start[i]) { skip <- TRUE; next }
+    if (is_end[i]) { skip <- FALSE; next }
+    if (!skip) out <- c(out, lines[i])
   }
   while (length(out) > 0L && !nzchar(trimws(out[length(out)]))) {
     out <- out[-length(out)]
@@ -488,10 +517,18 @@ ktv_rule_strip <- function(lines) {
   out
 }
 
-ktv_client_rule_path <- function(client, rule_paths = NULL) {
+ktv_rule_unbalanced_warning <- function(rp) {
+  sprintf(paste0(
+    "%s has unpaired <!-- kitmcp-rule:start/end --> markers; left unchanged. ",
+    "\u898f\u5247\u6a94\u7684 kitmcp \u6a19\u8a18\u4e0d\u6210\u5c0d\uff0c\u70ba\u4e86\u4e0d\u522a\u5230\u4f60\u81ea\u5df1\u7684\u5167\u5bb9\uff0c\u6c92\u6709\u4fee\u6539\u3002"
+  ), rp)
+}
+
+ktv_client_rule_path <- function(client, rule_paths = NULL, overrides_only = FALSE) {
   if (!is.null(rule_paths) && !is.null(rule_paths[[client]])) {
     return(normalizePath(rule_paths[[client]], winslash = "/", mustWork = FALSE))
   }
+  if (isTRUE(overrides_only)) return(NULL)
   home <- ktv_mcp_home()
   if (client %in% c("antigravity", "gemini_cli")) {
     return(file.path(home, ".gemini", "GEMINI.md"))
@@ -515,7 +552,8 @@ kit_mcp_register <- function(clients = "auto",
   prefer <- match.arg(prefer)
   det <- kit_mcp_detect_clients(config_paths = config_paths)
   target_clients <- if (identical(clients, "auto")) {
-    det$client[det$detected]
+    # With config_paths (tests, scratch runs), never reach a client's real file
+    if (!is.null(config_paths)) intersect(det$client[det$detected], names(config_paths)) else det$client[det$detected]
   } else {
     bad <- setdiff(clients, ktv_mcp_clients())
     if (length(bad) > 0L) {
@@ -607,7 +645,7 @@ kit_mcp_register <- function(clients = "auto",
           obj$mcpServers <- list()
         }
         obj$mcpServers$kitmcp <- entry
-        json_txt <- as.character(jsonlite::toJSON(obj, pretty = TRUE, auto_unbox = TRUE))
+        json_txt <- ktv_to_json(obj)
         if (isTRUE(dry_run)) {
           action <- "dry_run"
         } else if (ktv_atomic_write(json_txt, cfg, backup = backup)) {
@@ -626,7 +664,8 @@ kit_mcp_register <- function(clients = "auto",
 
   rules_updated <- character(0)
   if (isTRUE(install_rules) && !isTRUE(dry_run) && length(reg_ok) > 0L) {
-    rpaths <- unique(unlist(lapply(reg_ok, ktv_client_rule_path, rule_paths = rule_paths)))
+    rpaths <- unique(unlist(lapply(reg_ok, ktv_client_rule_path, rule_paths = rule_paths,
+                                    overrides_only = !is.null(config_paths))))
     rpaths <- rpaths[!is.na(rpaths) & nzchar(rpaths)]
     for (rp in rpaths) {
       old_r <- if (file.exists(rp)) {
@@ -636,6 +675,10 @@ kit_mcp_register <- function(clients = "auto",
       }
       if (!is.null(old_r)) {
         clean_r <- ktv_rule_strip(old_r)
+        if (is.null(clean_r)) {
+          r_warns <- c(r_warns, ktv_rule_unbalanced_warning(rp))
+          next
+        }
         new_r <- if (length(clean_r) > 0L) c(clean_r, "", ktv_rule_block()) else ktv_rule_block()
         if (ktv_atomic_write(new_r, rp, backup = backup)) {
           rules_updated <- c(rules_updated, rp)
@@ -662,7 +705,7 @@ kit_mcp_unregister <- function(clients = "all",
                                rule_paths = NULL) {
   det <- kit_mcp_detect_clients(config_paths = config_paths)
   target_clients <- if (identical(clients, "all")) {
-    det$client[det$registered]
+    if (!is.null(config_paths)) intersect(det$client[det$registered], names(config_paths)) else det$client[det$registered]
   } else {
     bad <- setdiff(clients, ktv_mcp_clients())
     if (length(bad) > 0L) {
@@ -685,7 +728,7 @@ kit_mcp_unregister <- function(clients = "all",
       obj <- ktv_read_json_config(cfg)
       if (is.list(obj) && is.list(obj$mcpServers) && !is.null(obj$mcpServers$kitmcp)) {
         obj$mcpServers$kitmcp <- NULL
-        json_txt <- as.character(jsonlite::toJSON(obj, pretty = TRUE, auto_unbox = TRUE))
+        json_txt <- ktv_to_json(obj)
         if (ktv_atomic_write(json_txt, cfg, backup = backup)) removed <- c(removed, cl)
       }
     }
@@ -693,13 +736,18 @@ kit_mcp_unregister <- function(clients = "all",
 
   rules_cleaned <- character(0)
   if (isTRUE(remove_rules) && length(removed) > 0L) {
-    rpaths <- unique(unlist(lapply(removed, ktv_client_rule_path, rule_paths = rule_paths)))
+    rpaths <- unique(unlist(lapply(removed, ktv_client_rule_path, rule_paths = rule_paths,
+                                    overrides_only = !is.null(config_paths))))
     rpaths <- rpaths[!is.na(rpaths) & nzchar(rpaths)]
     for (rp in rpaths) {
       if (!file.exists(rp)) next
       old_r <- tryCatch(readLines(rp, warn = FALSE, encoding = "UTF-8"), error = function(e) NULL)
       if (!is.null(old_r) && any(trimws(old_r) == "<!-- kitmcp-rule:start -->")) {
         clean_r <- ktv_rule_strip(old_r)
+        if (is.null(clean_r)) {
+          warning(ktv_rule_unbalanced_warning(rp), call. = FALSE)
+          next
+        }
         if (ktv_atomic_write(clean_r, rp, backup = backup)) {
           rules_cleaned <- c(rules_cleaned, rp)
         }

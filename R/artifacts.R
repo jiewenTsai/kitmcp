@@ -32,7 +32,11 @@ save_artifact_index <- function() {
 }
 
 kit_artifact_dir <- function(out_dir = NULL) {
-  d <- if (!is.null(out_dir) && nzchar(out_dir)) kit_clean_path(out_dir) else file.path(tempdir(), "kitmcp_artifacts")
+  # Without out_dir: KITMCP_OUTPUT_DIR (set by kit_mcp_serve() to a folder that outlives the
+  # server), else this R session's temporary folder
+  default_dir <- Sys.getenv("KITMCP_OUTPUT_DIR", unset = "")
+  if (!nzchar(default_dir)) default_dir <- file.path(tempdir(), "kitmcp_artifacts")
+  d <- if (!is.null(out_dir) && nzchar(out_dir)) kit_clean_path(out_dir) else default_dir
   dir.create(d, showWarnings = FALSE, recursive = TRUE)
   kit_clean_path(d)
 }
@@ -62,8 +66,14 @@ register_artifact <- function(path, kind, meta = list()) {
 resolve_artifact <- function(id_or_path) {
   if (is.null(id_or_path) || !nzchar(id_or_path)) return(NULL)
   load_artifact_index()
-  if (!is.null(.kitmcp_env$artifacts[[id_or_path]])) {
-    return(.kitmcp_env$artifacts[[id_or_path]])
+  hit <- .kitmcp_env$artifacts[[id_or_path]]
+  if (!is.null(hit)) {
+    if (!is.null(hit$path) && file.exists(hit$path)) return(hit)
+    # The file is gone (older version kept outputs in a temporary folder, or it was deleted):
+    # forget the id so it cannot point at anything else later
+    .kitmcp_env$artifacts[[id_or_path]] <- NULL
+    save_artifact_index()
+    return(NULL)
   }
   p <- kit_clean_path(id_or_path)
   if (file.exists(p)) {
@@ -90,4 +100,22 @@ write_repro_script <- function(code_lines, out_dir = NULL, prefix = "kit_script"
   p <- next_artifact_path(d, prefix, ext)
   writeLines(enc2utf8(code_lines), p, useBytes = TRUE)
   kit_clean_path(p)
+}
+
+# Where outputs go when a tool gets no out_dir, for the MCP server: <workspace>/kitmcp_outputs, so
+# students see and keep them (a temporary folder vanished whenever the AI app restarted the
+# server). Falls back to the user data folder when the workspace is not writable.
+kit_default_output_dir <- function() {
+  cands <- c(
+    file.path(kit_workspace_roots()[1L], "kitmcp_outputs"),
+    file.path(tools::R_user_dir("kitmcp", "data"), "outputs")
+  )
+  for (d in cands) {
+    ok <- tryCatch({
+      dir.create(d, recursive = TRUE, showWarnings = FALSE)
+      dir.exists(d) && file.access(d, 2L) == 0L
+    }, error = function(e) FALSE)
+    if (isTRUE(ok)) return(kit_clean_path(d))
+  }
+  ""
 }

@@ -116,3 +116,120 @@ test_that("kit_mcp_doctor reports the workspace", {
   expect_true(length(doc$workspace_roots) >= 1L)
   expect_true(is.character(unclass(doc$workspace_warnings)))
 })
+
+# ---- Tier-1 fixes from the adversarial review ----
+
+test_that("Codex TOML escapes quotes once, so the file parses", {
+  esc <- kitmcp:::ktv_toml_escape('a"b\\c')
+  expect_identical(esc, 'a\\"b\\\\c')
+  tmp <- tempfile("kitcodex_"); dir.create(tmp)
+  on.exit(unlink(tmp, recursive = TRUE), add = TRUE)
+  cfg <- file.path(tmp, "config.toml")
+  kitmcp::kit_mcp_register(clients = "codex", config_paths = list(codex = cfg),
+                           install_rules = FALSE, prefer = "current")
+  txt <- readLines(cfg)
+  args_line <- grep("^args = ", txt, value = TRUE)
+  expect_length(args_line, 1L)
+  # every quote inside the -e string is escaped by exactly one backslash
+  expect_false(grepl('\\\\\\\\"', args_line))
+  if (nzchar(Sys.which("python3")) &&
+      identical(suppressWarnings(system2("python3", c("-c", shQuote("import tomllib")), stdout = FALSE, stderr = FALSE)), 0L)) {
+    rc <- system2("python3", c("-c", shQuote(sprintf("import tomllib;tomllib.load(open(%s,'rb'))", deparse(cfg)))))
+    expect_identical(rc, 0L)
+  }
+})
+
+test_that("only the system drive's root is a system folder", {
+  skip_on_os(c("mac", "linux", "solaris"))
+  expect_true(kitmcp:::kit_is_system_dir(paste0(Sys.getenv("SystemDrive", "C:"), "/")))
+  expect_false(kitmcp:::kit_is_system_dir("D:/"))
+  expect_false(kitmcp:::kit_is_system_dir("H:/"))
+})
+
+test_that("JSON configs keep other apps' numbers and nulls, and their permissions", {
+  tmp <- tempfile("kitjson_"); dir.create(tmp)
+  on.exit(unlink(tmp, recursive = TRUE), add = TRUE)
+  cfg <- file.path(tmp, "claude.json")
+  writeLines('{"lastCost": 0.123456789, "tiny": 0.000012345, "nullv": null, "mcpServers": {}}', cfg)
+  Sys.chmod(cfg, "0600")
+  kitmcp::kit_mcp_register(clients = "claude_code", config_paths = list(claude_code = cfg),
+                           rule_paths = list(claude_code = file.path(tmp, "CLAUDE.md")),
+                           prefer = "current")
+  obj <- jsonlite::fromJSON(cfg, simplifyVector = FALSE)
+  expect_equal(obj$lastCost, 0.123456789)
+  expect_equal(obj$tiny, 0.000012345)
+  expect_true("nullv" %in% names(obj) && is.null(obj$nullv))
+  expect_true(grepl('"nullv": null', paste(readLines(cfg), collapse = "\n"), fixed = TRUE))
+  if (.Platform$OS.type != "windows") {
+    expect_identical(as.character(file.info(cfg)$mode), "600")
+  }
+})
+
+test_that("unpaired rule markers leave the user's rule file untouched", {
+  tmp <- tempfile("kitrule_"); dir.create(tmp)
+  on.exit(unlink(tmp, recursive = TRUE), add = TRUE)
+  rp <- file.path(tmp, "CLAUDE.md")
+  before <- c("# my rules", "keep me 1", "<!-- kitmcp-rule:start -->", "old", "keep me 2", "more user rules")
+  writeLines(before, rp)
+  expect_null(kitmcp:::ktv_rule_strip(before))
+  res <- kitmcp::kit_mcp_register(clients = "claude_code",
+                                  config_paths = list(claude_code = file.path(tmp, "c.json")),
+                                  rule_paths = list(claude_code = rp), prefer = "current")
+  expect_identical(readLines(rp), before)
+  expect_true(any(grepl("unpaired", res$warnings)))
+  # paired markers are still replaced
+  writeLines(c("mine", "<!-- kitmcp-rule:start -->", "old", "<!-- kitmcp-rule:end -->", "mine 2"), rp)
+  kitmcp::kit_mcp_register(clients = "claude_code",
+                           config_paths = list(claude_code = file.path(tmp, "c.json")),
+                           rule_paths = list(claude_code = rp), prefer = "current")
+  out <- readLines(rp)
+  expect_true(all(c("mine", "mine 2") %in% out))
+  expect_false("old" %in% out)
+  expect_equal(sum(out == "<!-- kitmcp-rule:start -->"), 1L)
+})
+
+test_that("an unchanged write keeps the backup, and the first original is kept once", {
+  tmp <- tempfile("kitbak_"); dir.create(tmp)
+  on.exit(unlink(tmp, recursive = TRUE), add = TRUE)
+  p <- file.path(tmp, "f.txt")
+  writeLines("v1", p)
+  expect_true(kitmcp:::ktv_atomic_write("v2", p))
+  expect_identical(readLines(paste0(p, ".bak")), "v1")
+  expect_true(kitmcp:::ktv_atomic_write("v2", p))          # no change
+  expect_identical(readLines(paste0(p, ".bak")), "v1")     # backup not clobbered
+  expect_true(kitmcp:::ktv_atomic_write("v3", p))
+  expect_identical(readLines(paste0(p, ".kitmcp-orig.bak")), "v1")
+})
+
+test_that("config_paths for one client never reaches other clients' real files", {
+  tmp <- tempfile("kitiso_"); dir.create(tmp)
+  on.exit(unlink(tmp, recursive = TRUE), add = TRUE)
+  cfg <- file.path(tmp, "c.json")
+  res <- kitmcp::kit_mcp_register(clients = "auto", config_paths = list(cursor = cfg),
+                                  prefer = "current")
+  expect_true(all(res$details$client %in% "cursor"))
+  expect_length(res$rules_updated, 0L)
+  un <- kitmcp::kit_mcp_unregister(clients = "all", config_paths = list(cursor = cfg))
+  expect_true(all(un$unregistered %in% "cursor"))
+  expect_length(un$rules_cleaned, 0L)
+})
+
+test_that("server outputs default to a lasting folder and stale ids are forgotten", {
+  tmp <- tempfile("kitout_"); dir.create(tmp)
+  old_out <- Sys.getenv("KITMCP_OUTPUT_DIR", unset = NA_character_)
+  on.exit({
+    if (is.na(old_out)) Sys.unsetenv("KITMCP_OUTPUT_DIR") else Sys.setenv(KITMCP_OUTPUT_DIR = old_out)
+    unlink(tmp, recursive = TRUE)
+  }, add = TRUE)
+  with_root(tmp, {
+    d <- kitmcp:::kit_default_output_dir()
+    expect_identical(d, kitmcp:::kit_clean_path(file.path(tmp, "kitmcp_outputs")))
+    Sys.setenv(KITMCP_OUTPUT_DIR = d)
+    expect_identical(kitmcp:::kit_artifact_dir(NULL), d)
+    f <- file.path(d, "x.csv"); writeLines("a", f)
+    aid <- kitmcp:::register_artifact(f, "file")
+    expect_false(is.null(kitmcp:::resolve_artifact(aid)))
+    unlink(f)
+    expect_null(kitmcp:::resolve_artifact(aid))
+  })
+})
