@@ -239,138 +239,138 @@ kit_mcp_dispatch <- function(tool_name, args) {
   if (is.null(args)) args <- list()
   if (tool_name == "kit_search_codebook") {
     return(kit_search_codebook(
-      query = if (!is.null(args$query)) args$query else "",
-      domain = args$domain,
-      wave = args$wave,
-      respondent = args$respondent,
-      limit = if (!is.null(args$limit)) as.integer(args$limit) else 20L,
-      offset = if (!is.null(args$offset)) as.integer(args$offset) else 0L,
-      reverse_only = isTRUE(args$reverse_only),
-      pcm_only = isTRUE(args$pcm_only),
-      include_label = if (!is.null(args$include_label)) isTRUE(args$include_label) else TRUE
+      query = if (!is.null(args[["query"]])) args[["query"]] else "",
+      domain = args[["domain"]],
+      wave = args[["wave"]],
+      respondent = args[["respondent"]],
+      limit = if (!is.null(args[["limit"]])) as.integer(args[["limit"]]) else 20L,
+      offset = if (!is.null(args[["offset"]])) as.integer(args[["offset"]]) else 0L,
+      reverse_only = isTRUE(args[["reverse_only"]]),
+      pcm_only = isTRUE(args[["pcm_only"]]),
+      include_label = if (!is.null(args[["include_label"]])) isTRUE(args[["include_label"]]) else TRUE
     ))
   }
   if (tool_name == "kit_inspect_dir") {
     return(kit_inspect_dir(
-      path = args$path,
-      deep_scan = isTRUE(args$deep_scan)
+      path = args[["path"]],
+      deep_scan = isTRUE(args[["deep_scan"]])
     ))
   }
   if (tool_name == "kit_convert_file") {
     return(kit_convert_file(
-      in_path = args$in_path,
-      out_format = if (!is.null(args$out_format)) args$out_format else "csv",
-      recode_missing = if (!is.null(args$recode_missing)) isTRUE(args$recode_missing) else TRUE,
-      min_valid = if (!is.null(args$min_valid)) as.numeric(args$min_valid) else NULL,
-      max_valid = if (!is.null(args$max_valid)) as.numeric(args$max_valid) else NULL,
-      out_dir = args$out_dir
+      in_path = args[["in_path"]],
+      out_format = if (!is.null(args[["out_format"]])) args[["out_format"]] else "csv",
+      recode_missing = if (!is.null(args[["recode_missing"]])) isTRUE(args[["recode_missing"]]) else TRUE,
+      min_valid = if (!is.null(args[["min_valid"]])) as.numeric(args[["min_valid"]]) else NULL,
+      max_valid = if (!is.null(args[["max_valid"]])) as.numeric(args[["max_valid"]]) else NULL,
+      out_dir = args[["out_dir"]]
     ))
   }
   if (tool_name == "kit_join_prepare") {
     return(kit_join_prepare(
-      files = unlist(args$files),
-      waves = unlist(args$waves),
-      id_col = if (!is.null(args$id_col)) args$id_col else "id",
-      keep_cols = if (!is.null(args$keep_cols)) unlist(args$keep_cols) else NULL,
-      mode = if (!is.null(args$mode)) args$mode else "wide",
-      join_type = if (!is.null(args$join_type)) args$join_type else "full",
-      recode_missing = if (!is.null(args$recode_missing)) isTRUE(args$recode_missing) else TRUE,
-      out_dir = args$out_dir
+      files = unlist(args[["files"]]),
+      waves = unlist(args[["waves"]]),
+      id_col = if (!is.null(args[["id_col"]])) args[["id_col"]] else "id",
+      keep_cols = if (!is.null(args[["keep_cols"]])) unlist(args[["keep_cols"]]) else NULL,
+      mode = if (!is.null(args[["mode"]])) args[["mode"]] else "wide",
+      join_type = if (!is.null(args[["join_type"]])) args[["join_type"]] else "full",
+      recode_missing = if (!is.null(args[["recode_missing"]])) isTRUE(args[["recode_missing"]]) else TRUE,
+      out_dir = args[["out_dir"]]
     ))
   }
   if (tool_name == "kit_score_wle") {
     return(kit_score_wle(
-      artifact_id_or_path = args$artifact_id_or_path,
-      id_col = if (!is.null(args$id_col)) args$id_col else "id",
-      wave_col = if (!is.null(args$wave_col)) args$wave_col else "wave",
-      items = unlist(args$items),
-      dataset_source = if (!is.null(args$dataset_source)) args$dataset_source else "auto",
-      already_reverse_coded = isTRUE(args$already_reverse_coded),
-      out_dir = args$out_dir
+      artifact_id_or_path = args[["artifact_id_or_path"]],
+      id_col = if (!is.null(args[["id_col"]])) args[["id_col"]] else "id",
+      wave_col = if (!is.null(args[["wave_col"]])) args[["wave_col"]] else "wave",
+      items = unlist(args[["items"]]),
+      dataset_source = if (!is.null(args[["dataset_source"]])) args[["dataset_source"]] else "auto",
+      already_reverse_coded = isTRUE(args[["already_reverse_coded"]]),
+      out_dir = args[["out_dir"]]
     ))
   }
   if (tool_name == "kit_sem_syntax") {
     return(kit_sem_syntax(
-      model = args$model,
-      vars_x = if (!is.null(args$vars_x)) unlist(args$vars_x) else NULL,
-      vars_y = if (!is.null(args$vars_y)) unlist(args$vars_y) else NULL,
-      score_artifact_id_x = args$score_artifact_id_x,
-      score_artifact_id_y = args$score_artifact_id_y,
-      suffix_x = if (!is.null(args$suffix_x)) args$suffix_x else "",
-      suffix_y = if (!is.null(args$suffix_y)) args$suffix_y else "",
-      error_vars_x = if (!is.null(args$error_vars_x)) as.numeric(unlist(args$error_vars_x)) else NULL,
-      error_vars_y = if (!is.null(args$error_vars_y)) as.numeric(unlist(args$error_vars_y)) else NULL,
-      rel_x = if (!is.null(args$rel_x)) as.numeric(unlist(args$rel_x)) else NULL,
-      rel_y = if (!is.null(args$rel_y)) as.numeric(unlist(args$rel_y)) else NULL,
-      si = if (!is.null(args$si)) isTRUE(args$si) else TRUE,
-      si_preset = if (!is.null(args$si_preset)) args$si_preset else "wle_bechger",
-      out_dir = args$out_dir
+      model = args[["model"]],
+      vars_x = if (!is.null(args[["vars_x"]])) unlist(args[["vars_x"]]) else NULL,
+      vars_y = if (!is.null(args[["vars_y"]])) unlist(args[["vars_y"]]) else NULL,
+      score_artifact_id_x = args[["score_artifact_id_x"]],
+      score_artifact_id_y = args[["score_artifact_id_y"]],
+      suffix_x = if (!is.null(args[["suffix_x"]])) args[["suffix_x"]] else "",
+      suffix_y = if (!is.null(args[["suffix_y"]])) args[["suffix_y"]] else "",
+      error_vars_x = if (!is.null(args[["error_vars_x"]])) as.numeric(unlist(args[["error_vars_x"]])) else NULL,
+      error_vars_y = if (!is.null(args[["error_vars_y"]])) as.numeric(unlist(args[["error_vars_y"]])) else NULL,
+      rel_x = if (!is.null(args[["rel_x"]])) as.numeric(unlist(args[["rel_x"]])) else NULL,
+      rel_y = if (!is.null(args[["rel_y"]])) as.numeric(unlist(args[["rel_y"]])) else NULL,
+      si = if (!is.null(args[["si"]])) isTRUE(args[["si"]]) else TRUE,
+      si_preset = if (!is.null(args[["si_preset"]])) args[["si_preset"]] else "wle_bechger",
+      out_dir = args[["out_dir"]]
     ))
   }
   if (tool_name == "kit_plot") {
     return(kit_plot(
-      kind = args$kind,
-      score_artifact_id = args$score_artifact_id,
-      title = args$title,
-      out_dir = args$out_dir
+      kind = args[["kind"]],
+      score_artifact_id = args[["score_artifact_id"]],
+      title = args[["title"]],
+      out_dir = args[["out_dir"]]
     ))
   }
   if (tool_name == "kit_check_drift") {
     return(kit_check_drift(
-      artifact_id_or_path = args$artifact_id_or_path,
-      items = unlist(args$items),
-      wave_col = if (!is.null(args$wave_col)) args$wave_col else "wave",
-      ref_wave = args$ref_wave,
-      target_wave = args$target_wave,
-      cut = if (!is.null(args$cut)) as.numeric(args$cut) else 2,
-      min_n = if (!is.null(args$min_n)) as.integer(args$min_n) else 30L,
-      already_reverse_coded = isTRUE(args$already_reverse_coded),
-      out_dir = args$out_dir
+      artifact_id_or_path = args[["artifact_id_or_path"]],
+      items = unlist(args[["items"]]),
+      wave_col = if (!is.null(args[["wave_col"]])) args[["wave_col"]] else "wave",
+      ref_wave = args[["ref_wave"]],
+      target_wave = args[["target_wave"]],
+      cut = if (!is.null(args[["cut"]])) as.numeric(args[["cut"]]) else 2,
+      min_n = if (!is.null(args[["min_n"]])) as.integer(args[["min_n"]]) else 30L,
+      already_reverse_coded = isTRUE(args[["already_reverse_coded"]]),
+      out_dir = args[["out_dir"]]
     ))
   }
   if (tool_name == "kit_check_dif") {
     return(kit_check_dif(
-      artifact_id_or_path = args$artifact_id_or_path,
-      items = unlist(args$items),
-      group_col = args$group_col,
-      wave_col = if (!is.null(args$wave_col)) args$wave_col else "wave",
-      wave = args$wave,
-      already_reverse_coded = isTRUE(args$already_reverse_coded),
-      out_dir = args$out_dir
+      artifact_id_or_path = args[["artifact_id_or_path"]],
+      items = unlist(args[["items"]]),
+      group_col = args[["group_col"]],
+      wave_col = if (!is.null(args[["wave_col"]])) args[["wave_col"]] else "wave",
+      wave = args[["wave"]],
+      already_reverse_coded = isTRUE(args[["already_reverse_coded"]]),
+      out_dir = args[["out_dir"]]
     ))
   }
   if (tool_name == "kit_install_package") {
     return(kit_install_package(
-      packages = unlist(args$packages),
-      user_confirmed = isTRUE(args$user_confirmed),
-      repos = if (!is.null(args$repos)) unlist(args$repos) else NULL
+      packages = unlist(args[["packages"]]),
+      user_confirmed = isTRUE(args[["user_confirmed"]]),
+      repos = if (!is.null(args[["repos"]])) unlist(args[["repos"]]) else NULL
     ))
   }
   if (tool_name == "kit_export_jasp") {
     return(kit_export_jasp(
-      artifact_id_or_path = args$artifact_id_or_path,
-      models = args$models,
-      out_path = args$out_path,
-      out_dir = args$out_dir,
-      title = if (!is.null(args$title)) args$title else "KIT SEM Analysis",
-      estimator = if (!is.null(args$estimator)) args$estimator else "mlr",
-      missing = if (!is.null(args$missing)) args$missing else "fiml",
-      standardized = if (!is.null(args$standardized)) isTRUE(args$standardized) else TRUE,
-      additional_fit_measures = if (!is.null(args$additional_fit_measures)) isTRUE(args$additional_fit_measures) else TRUE,
-      path_plot = isTRUE(args$path_plot),
-      recode_missing = if (!is.null(args$recode_missing)) isTRUE(args$recode_missing) else TRUE
+      artifact_id_or_path = args[["artifact_id_or_path"]],
+      models = args[["models"]],
+      out_path = args[["out_path"]],
+      out_dir = args[["out_dir"]],
+      title = if (!is.null(args[["title"]])) args[["title"]] else "KIT SEM Analysis",
+      estimator = if (!is.null(args[["estimator"]])) args[["estimator"]] else "mlr",
+      missing = if (!is.null(args[["missing"]])) args[["missing"]] else "fiml",
+      standardized = if (!is.null(args[["standardized"]])) isTRUE(args[["standardized"]]) else TRUE,
+      additional_fit_measures = if (!is.null(args[["additional_fit_measures"]])) isTRUE(args[["additional_fit_measures"]]) else TRUE,
+      path_plot = isTRUE(args[["path_plot"]]),
+      recode_missing = if (!is.null(args[["recode_missing"]])) isTRUE(args[["recode_missing"]]) else TRUE
     ))
   }
   if (tool_name == "kit_sem_run") {
     return(kit_sem_run(
-      artifact_id_or_path = args$artifact_id_or_path,
-      models = args$models,
-      estimator = if (!is.null(args$estimator)) args$estimator else "MLR",
-      missing = if (!is.null(args$missing)) args$missing else "fiml",
-      recode_missing = if (!is.null(args$recode_missing)) isTRUE(args$recode_missing) else TRUE,
-      include_loadings = if (!is.null(args$include_loadings)) args$include_loadings else "summary",
-      save_full_csv = if (!is.null(args$save_full_csv)) isTRUE(args$save_full_csv) else TRUE,
-      out_dir = args$out_dir
+      artifact_id_or_path = args[["artifact_id_or_path"]],
+      models = args[["models"]],
+      estimator = if (!is.null(args[["estimator"]])) args[["estimator"]] else "MLR",
+      missing = if (!is.null(args[["missing"]])) args[["missing"]] else "fiml",
+      recode_missing = if (!is.null(args[["recode_missing"]])) isTRUE(args[["recode_missing"]]) else TRUE,
+      include_loadings = if (!is.null(args[["include_loadings"]])) args[["include_loadings"]] else "summary",
+      save_full_csv = if (!is.null(args[["save_full_csv"]])) isTRUE(args[["save_full_csv"]]) else TRUE,
+      out_dir = args[["out_dir"]]
     ))
   }
   kit_result(status = "blocked", blocked_reasons = paste("Unknown tool:", tool_name), source_tool = "kitmcp::mcp_serve")
@@ -388,21 +388,22 @@ kit_mcp_serve_builtin <- function() {
   on.exit(try(close(con_in), silent = TRUE), add = TRUE)
 
   send_json <- function(obj) {
-    txt <- enc2utf8(as.character(jsonlite::toJSON(obj, auto_unbox = TRUE, null = "null")))
+    txt <- enc2utf8(as.character(jsonlite::toJSON(obj, auto_unbox = TRUE, null = "null", digits = NA)))
     writeLines(txt, con = stdout(), useBytes = TRUE)
     flush(stdout())
   }
 
   handle_one <- function(req) {
-    id <- req$id
-    method <- req$method
+    # [[ ]] matches names exactly; $ would read "methodology" as "method"
+    id <- req[["id"]]
+    method <- req[["method"]]
 
     if (identical(method, "initialize")) {
       return(list(
         jsonrpc = "2.0",
         id = id,
         result = list(
-          protocolVersion = kit_mcp_protocol_version(req$params$protocolVersion),
+          protocolVersion = kit_mcp_protocol_version(if (is.list(req[["params"]])) req[["params"]][["protocolVersion"]] else NULL),
           capabilities = list(tools = setNames(list(), character(0))),
           serverInfo = list(name = "kitmcp", version = as.character(utils::packageVersion("kitmcp"))),
           instructions = paste0(
@@ -440,11 +441,17 @@ kit_mcp_serve_builtin <- function() {
         result = list(tools = kit_mcp_tool_specs())
       ))
     } else if (identical(method, "tools/call")) {
-      params <- if (is.list(req$params)) req$params else list()
-      tname <- params$name
-      targs <- if (is.list(params$arguments)) params$arguments else list()
-      res <- tryCatch(kit_mcp_dispatch(tname, targs), error = function(e) sanitize_error(e))
-      payload_txt <- jsonlite::toJSON(res, auto_unbox = TRUE, null = "null")
+      params <- if (is.list(req[["params"]])) req[["params"]] else list()
+      tname <- params[["name"]]
+      targs <- if (is.list(params[["arguments"]])) params[["arguments"]] else list()
+      # Anything a tool or a package prints would land on stdout, in the middle of the JSON
+      # stream, and the client would drop the connection: send it to stderr instead
+      res <- NULL
+      printed <- utils::capture.output(
+        res <- tryCatch(kit_mcp_dispatch(tname, targs), error = function(e) sanitize_error(e))
+      )
+      if (length(printed) > 0L) try(writeLines(printed, con = stderr()), silent = TRUE)
+      payload_txt <- jsonlite::toJSON(res, auto_unbox = TRUE, null = "null", digits = NA)
       content_blocks <- list(list(type = "text", text = as.character(payload_txt)))
       if (!is.null(res$provenance_footer) && nzchar(res$provenance_footer)) {
         content_blocks[[2L]] <- list(
@@ -476,8 +483,10 @@ kit_mcp_serve_builtin <- function() {
   repeat {
     line <- readLines(con_in, n = 1L, warn = FALSE, encoding = "UTF-8")
     if (length(line) == 0L) break
-    line <- kit_mark_utf8(line)
-    line <- trimws(line)
+    # Invalid UTF-8 bytes would stop trimws() and with it the server: replace them
+    if (!isTRUE(validUTF8(line))) line <- iconv(line, "UTF-8", "UTF-8", sub = "\ufffd")
+    if (is.na(line)) line <- ""
+    line <- tryCatch(trimws(kit_mark_utf8(line)), error = function(e) "\u0001")
     if (!nzchar(line)) next
 
     req <- tryCatch(jsonlite::fromJSON(line, simplifyVector = FALSE), error = function(e) NULL)
@@ -497,7 +506,7 @@ kit_mcp_serve_builtin <- function() {
       if (!is_req(r)) {
         return(list(jsonrpc = "2.0", id = NULL, error = list(code = -32600L, message = "Invalid Request")))
       }
-      rid <- if (is.null(r$id) || is.list(r$id)) NULL else r$id
+      rid <- if (is.null(r[["id"]]) || is.list(r[["id"]])) NULL else r[["id"]]
       tryCatch(handle_one(r), error = function(e) {
         try(sanitize_error(e), silent = TRUE)
         if (is.null(rid)) return(NULL)

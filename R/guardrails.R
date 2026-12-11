@@ -21,6 +21,10 @@ kit_ensure_utf8_locale <- function() {
 
 kit_callr_env <- function(extra = NULL) {
   ev <- Sys.getenv()
+  # Rscript --vanilla (how AI clients start the server) sets these to "". Passed on, they replace
+  # the profile callr gives its child, and an error in the child then comes back as NULL instead
+  # of an error: tools reported "ok" with empty results. callr sets its own.
+  ev <- ev[setdiff(names(ev), c("R_ENVIRON", "R_ENVIRON_USER", "R_PROFILE", "R_PROFILE_USER"))]
   if (.Platform$OS.type != "windows") {
     lang_val <- if ("LANG" %in% names(ev)) ev[["LANG"]] else ""
     lc_val <- if ("LC_CTYPE" %in% names(ev)) ev[["LC_CTYPE"]] else ""
@@ -91,7 +95,18 @@ kit_path_compare_key <- function(path) {
     }
     if (file.exists(cur)) {
       base <- sub("/+$", "", kit_clean_path(cur))
-      norm <- paste(c(base, tail_parts), collapse = "/")
+      # Resolve "." and ".." in the part that does not exist yet: "<root>/new/../../x" is
+      # outside the root, and dir.create() would walk it there
+      kept <- character(0)
+      for (part in tail_parts) {
+        if (part %in% c("", ".")) next
+        if (part == "..") {
+          if (length(kept) > 0L) kept <- kept[-length(kept)] else base <- sub("/+$", "", kit_clean_path(dirname(base)))
+        } else {
+          kept <- c(kept, part)
+        }
+      }
+      norm <- paste(c(base, kept), collapse = "/")
     }
   }
   if (identical(Sys.info()[["sysname"]], "Darwin")) {

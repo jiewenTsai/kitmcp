@@ -64,10 +64,41 @@ kit_parse_jasp_models <- function(models, default_title = "KIT SEM Analysis") {
   list()
 }
 
+#' Why lavaan syntax must not be run, or NULL when it is safe
+#'
+#' lavaan evaluates the right-hand side of `:=`, `==`, `<` and `>` (and modifiers) as R code, so a
+#' model could run any R function (system(), file writes, Sys.sleep()). Syntax may come from a
+#' file or web page the AI read, so only lavaan's own modifiers and plain math are allowed.
+#' @noRd
+kit_lavaan_syntax_unsafe <- function(syn) {
+  lines <- strsplit(paste(as.character(syn), collapse = "\n"), "\n", fixed = TRUE)[[1L]]
+  code <- paste(sub("[#!].*$", "", lines), collapse = "\n")
+  bad_chars <- c("`", "$", "@", "{", "}", "[", "]", "%", "\\", "::", "<-", "->")
+  if (any(vapply(bad_chars, grepl, logical(1), x = code, fixed = TRUE))) {
+    return("Model syntax contains characters that lavaan syntax does not use (` $ @ { } [ ] % \\ :: <- ->).")
+  }
+  if (grepl("\\)\\s*\\(", code)) return("Model syntax calls the result of an expression, which lavaan syntax does not use.")
+  calls <- regmatches(code, gregexpr("[A-Za-z.][A-Za-z0-9._]*\\s*\\(", code))[[1L]]
+  calls <- unique(sub("\\s*\\($", "", calls))
+  ok <- c("c", "start", "label", "equal", "lower", "upper", "efa", "rv", "prior", "fixed",
+          "exp", "log", "sqrt", "abs", "pnorm", "qnorm", "plogis", "qlogis", "min", "max")
+  bad <- setdiff(calls, ok)
+  if (length(bad) > 0L) {
+    return(paste0("Model syntax may only use lavaan modifiers and basic math, not: ",
+                  paste(bad, collapse = ", "), "()."))
+  }
+  NULL
+}
+
 kit_jasp_extract_vars <- function(syntax, col_names) {
   syn <- paste(as.character(syntax), collapse = "\n")
   if (!nzchar(trimws(syn))) {
     return(list(ok = FALSE, error = "Empty lavaan syntax.", used_vars = character(0), missing_vars = character(0)))
+  }
+
+  unsafe <- kit_lavaan_syntax_unsafe(syn)
+  if (!is.null(unsafe)) {
+    return(list(ok = FALSE, error = unsafe, used_vars = character(0), missing_vars = character(0)))
   }
 
   if (requireNamespace("lavaan", quietly = TRUE)) {

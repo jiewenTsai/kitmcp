@@ -28,6 +28,8 @@ load_artifact_index <- function() {
 
 save_artifact_index <- function() {
   idx <- artifact_index_path()
+  # Take in what another server saved meanwhile, so its entries and counter are not lost
+  load_artifact_index()
   # Write a temporary file and rename it: two servers (Claude Desktop and Claude Code at once) must
   # never read a half-written index
   tmp <- paste0(idx, ".", Sys.getpid(), ".tmp")
@@ -53,11 +55,13 @@ next_artifact_path <- function(dest_dir, prefix, ext = "csv") {
   load_artifact_index()
   .kitmcp_env$counter <- .kitmcp_env$counter + 1L
   save_artifact_index()
-  p <- file.path(dest_dir, sprintf("%s_%04d.%s", prefix, .kitmcp_env$counter, ext))
-  # Another server may have used the same number: never overwrite its file
+  # Two servers (Claude Desktop and Claude Code) can reach the same number at the same moment:
+  # the process id in the name keeps their files apart
+  tag <- sprintf("%x", Sys.getpid())
+  p <- file.path(dest_dir, sprintf("%s_%04d_%s.%s", prefix, .kitmcp_env$counter, tag, ext))
   while (file.exists(p)) {
     .kitmcp_env$counter <- .kitmcp_env$counter + 1L
-    p <- file.path(dest_dir, sprintf("%s_%04d.%s", prefix, .kitmcp_env$counter, ext))
+    p <- file.path(dest_dir, sprintf("%s_%04d_%s.%s", prefix, .kitmcp_env$counter, tag, ext))
   }
   save_artifact_index()
   p

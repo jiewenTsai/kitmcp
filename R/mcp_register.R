@@ -248,7 +248,10 @@ ktv_select_r_install <- function(r_df,
 }
 
 ktv_mcp_entry <- function(lib_paths = NULL, workspace = NULL, rscript = ktv_current_rscript()) {
-  rscript <- normalizePath(rscript, winslash = "/", mustWork = FALSE)
+  # Not normalizePath() on a path that exists: it resolves links, and the upgrade-proof
+  # /opt/homebrew/bin/Rscript would become .../Cellar/r/<version>/... again
+  rscript <- if (file.exists(rscript)) gsub("\\", "/", path.expand(rscript), fixed = TRUE) else
+    normalizePath(rscript, winslash = "/", mustWork = FALSE)
 
   lib_expr <- if (!is.null(lib_paths) && length(lib_paths) > 0L) {
     lp_vec <- vapply(
@@ -287,7 +290,10 @@ ktv_mcp_entry <- function(lib_paths = NULL, workspace = NULL, rscript = ktv_curr
 
 ktv_passthrough_env <- function() {
   vars <- c("HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "no_proxy",
-            "CURL_CA_BUNDLE", "SSL_CERT_FILE", "KITMCP_CRAN", "KITVERSE_CRAN", "R_LIBS_USER")
+            "CURL_CA_BUNDLE", "SSL_CERT_FILE", "KITMCP_CRAN", "KITVERSE_CRAN")
+  # Not R_LIBS_USER: R sets it in every session to that R version's library, and another R
+  # version chosen for the server would load packages built for this one (the library paths
+  # are in the -e expression instead)
   vals <- Sys.getenv(vars, unset = "")
   vals <- vals[nzchar(vals)]
   as.list(vals)
@@ -323,17 +329,23 @@ ktv_toml_section_block <- function(entry) {
 
 ktv_toml_strip_kitmcp <- function(lines) {
   if (length(lines) == 0L) return(character(0))
+  # Any spelling of the kitmcp tables: [mcp_servers.kitmcp], [ mcp_servers."kitmcp" ] # note,
+  # [mcp_servers.kitmcp.env], [mcp_servers.kitmcp.tools.x]
+  kit_hdr <- "^\\[\\s*mcp_servers\\s*\\.\\s*(\"kitmcp\"|'kitmcp'|kitmcp)\\s*(\\..*)?\\]$"
+  srv_hdr <- "^\\[\\s*(\"mcp_servers\"|mcp_servers)\\s*\\]$"
   out <- character(0)
   skip <- FALSE
+  in_servers <- FALSE
   for (ln in lines) {
-    tr <- trimws(ln)
-    if (grepl("^\\[.*\\]$", tr)) {
-      if (tr %in% c("[mcp_servers.kitmcp]", "[mcp_servers.kitmcp.env]")) {
-        skip <- TRUE
-        next
-      } else {
-        skip <- FALSE
-      }
+    tr <- trimws(sub("\\s#[^\"']*$", "", ln))
+    if (startsWith(trimws(ln), "#")) tr <- ""
+    if (grepl("^\\[", tr) && grepl("\\]$", tr)) {
+      skip <- grepl(kit_hdr, tr)
+      in_servers <- grepl(srv_hdr, tr)
+      if (skip) next
+    } else if (in_servers && grepl("^(\"kitmcp\"|'kitmcp'|kitmcp)\\s*[.=]", tr)) {
+      # kitmcp = { ... } or kitmcp.command = ... inside [mcp_servers]
+      next
     }
     if (!skip) out <- c(out, ln)
   }
@@ -341,6 +353,40 @@ ktv_toml_strip_kitmcp <- function(lines) {
   while (length(out) > 0L && !nzchar(trimws(out[length(out)]))) {
     out <- out[-length(out)]
   }
+  out
+}
+
+#' KITMCP_ROOT of an existing Codex entry (NULL when there is none)
+#' @noRd
+ktv_toml_kitmcp_root <- function(lines) {
+  in_env <- FALSE
+  for (ln in lines) {
+    tr <- trimws(ln)
+    if (grepl("^\\[", tr)) in_env <- grepl("^\\[\\s*mcp_servers\\s*\\.\\s*\"?kitmcp\"?\\s*\\.\\s*env\\s*\\]", tr)
+    if (in_env) {
+      m <- regmatches(tr, regexec('^KITMCP_ROOT\\s*=\\s*"((\\\\.|[^"\\\\])*)"', tr))[[1L]]
+      if (length(m) >= 2L) return(gsub('\\\\(.)', "\\1", m[2L]))
+    }
+  }
+  NULL
+}
+
+#' The new kitmcp entry on top of the one already in a client's config
+#'
+#' Keeps what the user or an earlier registration set and this one does not: KITMCP_ROOT (when
+#' no workspace is given now; the updater re-registers without one), other env values, and
+#' fields such as timeout, trust or disabled.
+#' @noRd
+ktv_merge_entry <- function(old, new, workspace_given) {
+  if (!is.list(old) || is.null(names(old))) return(new)
+  out <- old
+  out$command <- new$command
+  out$args <- new$args
+  env <- if (is.list(old$env) && !is.null(names(old$env))) old$env else list()
+  env$R_LIBS_USER <- NULL  # written by kitmcp 0.6.9-0.6.10; see ktv_passthrough_env()
+  if (isTRUE(workspace_given)) env$KITMCP_ROOT <- NULL
+  for (nm in names(new$env)) env[[nm]] <- new$env[[nm]]
+  if (length(env) > 0L) out$env <- env else out$env <- NULL
   out
 }
 
@@ -669,7 +715,10 @@ kit_mcp_register <- function(clients = "auto",
         action <- "skipped_unreadable"
       } else {
         clean_lines <- ktv_toml_strip_kitmcp(old_lines)
-        block <- ktv_toml_section_block(entry)
+        cl_entry <- entry
+        prev_root <- if (is.null(entry$env$KITMCP_ROOT)) ktv_toml_kitmcp_root(old_lines) else NULL
+        if (!is.null(prev_root) && nzchar(prev_root)) cl_entry$env$KITMCP_ROOT <- prev_root
+        block <- ktv_toml_section_block(cl_entry)
         new_lines <- if (length(clean_lines) > 0L) c(clean_lines, "", block) else block
         if (isTRUE(dry_run)) {
           action <- "dry_run"
@@ -691,7 +740,8 @@ kit_mcp_register <- function(clients = "auto",
         if (is.null(obj$mcpServers) || !is.list(obj$mcpServers)) {
           obj$mcpServers <- list()
         }
-        obj$mcpServers$kitmcp <- entry
+        obj$mcpServers$kitmcp <- ktv_merge_entry(obj$mcpServers[["kitmcp"]], entry,
+                                                 workspace_given = !is.null(workspace) && any(nzchar(workspace)))
         json_txt <- ktv_to_json(obj)
         if (isTRUE(dry_run)) {
           action <- "dry_run"

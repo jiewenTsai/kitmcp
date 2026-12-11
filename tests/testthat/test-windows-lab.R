@@ -346,3 +346,90 @@ test_that("auto engine is the builtin one unless asked for mcptools", {
   Sys.unsetenv("KITMCP_ENGINE")
   expect_identical(kitmcp::kit_mcp_doctor(probe_r = FALSE)$recommended_engine, "builtin")
 })
+
+# ---- Red-team round 4 ----
+
+test_that("lavaan syntax with R function calls is refused before lavaan sees it", {
+  bad <- c("y ~ a*x\n z := a + 0*system('touch x')",
+           "y ~ a*x\n z := a + 0*nchar(intToUtf8(c(116,111)))",
+           "y ~ x; z := a + 0*Sys.sleep(9)", "y ~ `system`(x)", "y ~ (f)(x)", "y ~ x\n z := a + base::exp(1)")
+  for (b in bad) expect_false(is.null(kitmcp:::kit_lavaan_syntax_unsafe(b)), info = b)
+  good <- c("f =~ x1 + x2 + start(0.5)*x3\n y ~ a*f\n ind := a*exp(0)\n a > 0 # note (x)",
+            "y ~ x; x ~~ x",
+            "f =~ c(l1, l2)*x1 + label('q')*x2\n x1 ~~ equal('f=~x2')*x1")
+  for (g in good) expect_null(kitmcp:::kit_lavaan_syntax_unsafe(g), info = g)
+  chk <- kitmcp:::kit_jasp_extract_vars("y ~ a*x\n z := a + 0*system('id')", c("x", "y"))
+  expect_false(chk$ok)
+})
+
+test_that("callr children started from Rscript --vanilla still raise their errors", {
+  skip_if_not_installed("callr")
+  lib <- dirname(system.file(package = "kitmcp"))
+  out <- suppressWarnings(system2(file.path(R.home("bin"), "Rscript"), c("--vanilla", "-e", shQuote(sprintf(
+    ".libPaths(c(%s, .libPaths())); r <- tryCatch(callr::r(function() stop('boom'), env = kitmcp:::kit_callr_env()), error = function(e) 'ERR'); cat(if (is.null(r)) 'NULL' else r)",
+    deparse(lib)))), stdout = TRUE, stderr = FALSE))
+  expect_identical(tail(out, 1), "ERR")
+})
+
+test_that("the server survives invalid UTF-8, keeps stdout clean and matches names exactly", {
+  skip_on_cran()
+  lib <- dirname(system.file(package = "kitmcp"))
+  inp <- tempfile(); out <- tempfile()
+  con <- file(inp, "wb")
+  writeBin(c(charToRaw('{"jsonrpc":"2.0","id":3,"method":"ping","x":"'), as.raw(c(0xff, 0xfe)), charToRaw('"}\n')), con)
+  writeBin(charToRaw('{"jsonrpc":"2.0","id":4,"methodology":"ping"}\n{"jsonrpc":"2.0","id":5,"method":"ping"}\n'), con)
+  close(con)
+  expr <- sprintf(".libPaths(c(%s, .libPaths())); kitmcp::kit_mcp_serve(engine = 'builtin')", deparse(lib))
+  system2(file.path(R.home("bin"), "Rscript"), c("--vanilla", "-e", shQuote(expr)), stdin = inp, stdout = out, stderr = FALSE)
+  lines <- readLines(out, warn = FALSE)
+  parsed <- lapply(lines, jsonlite::fromJSON)
+  ids <- vapply(parsed, function(p) if (is.null(p$id)) NA_real_ else as.numeric(p$id), numeric(1))
+  expect_true(5 %in% ids)
+  r4 <- parsed[[which(ids == 4)]]
+  expect_false(is.null(r4$error))
+})
+
+test_that("'..' in a path that does not exist yet cannot leave the workspace", {
+  ws <- tempfile("kitws_"); dir.create(ws)
+  on.exit(unlink(ws, recursive = TRUE), add = TRUE)
+  k <- kitmcp:::kit_path_compare_key(file.path(ws, "nope", "..", "..", "escape"))
+  expect_false(startsWith(k, kitmcp:::kit_path_compare_key(ws)))
+  k2 <- kitmcp:::kit_path_compare_key(file.path(ws, "a", "..", "b"))
+  expect_identical(k2, paste0(kitmcp:::kit_path_compare_key(ws), "/b"))
+})
+
+test_that("output file names carry the process id", {
+  d <- tempfile("kitout_"); dir.create(d)
+  on.exit(unlink(d, recursive = TRUE), add = TRUE)
+  p <- kitmcp:::next_artifact_path(d, "x", "csv")
+  expect_match(basename(p), sprintf("^x_[0-9]{4}_%x\\.csv$", Sys.getpid()))
+})
+
+test_that("re-registering keeps the workspace and the user's own fields", {
+  home <- tempfile("kithome_"); dir.create(home)
+  on.exit(unlink(home, recursive = TRUE), add = TRUE)
+  cp <- list(claude_code = file.path(home, "cc.json"), codex = file.path(home, "config.toml"))
+  writeLines('{"mcpServers":{"kitmcp":{"command":"x","timeout":120000,"env":{"MY":"1","R_LIBS_USER":"/old"}},"other":{"command":"o"}}}', cp$claude_code)
+  writeLines(c("[mcp_servers.github]   # mine", 'command = "gh"', "", "[mcp_servers.kitmcp] # old", 'command = "R"'), cp$codex)
+  suppressWarnings(kitmcp::kit_mcp_register(clients = names(cp), config_paths = cp, workspace = c(home, "D:/data"),
+                                            install_rules = FALSE, backup = FALSE))
+  suppressWarnings(kitmcp::kit_mcp_register(clients = names(cp), config_paths = cp, install_rules = FALSE, backup = FALSE))
+  j <- jsonlite::fromJSON(cp$claude_code, simplifyVector = FALSE)
+  k <- j$mcpServers$kitmcp
+  expect_true(grepl("D:/data", k$env$KITMCP_ROOT, fixed = TRUE))
+  expect_identical(k$env$MY, "1")
+  expect_null(k$env$R_LIBS_USER)
+  expect_equal(k$timeout, 120000)
+  expect_false(is.null(j$mcpServers$other))
+  toml <- readLines(cp$codex)
+  expect_true(any(grepl("^\\[mcp_servers.github\\]", toml)))
+  expect_equal(sum(grepl("^\\[mcp_servers\\.kitmcp\\]", toml)), 1L)
+  expect_true(any(grepl("D:/data", toml, fixed = TRUE)))
+})
+
+test_that("the registered command keeps the upgrade-proof path", {
+  skip_on_os("windows")
+  e <- kitmcp:::ktv_mcp_entry(rscript = kitmcp:::ktv_current_rscript())
+  expect_identical(e$command, kitmcp:::ktv_current_rscript())
+  expect_null(e$env$R_LIBS_USER)
+})
