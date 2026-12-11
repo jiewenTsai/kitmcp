@@ -525,8 +525,12 @@ kit_mcp_serve <- function(engine = c("auto", "mcptools", "builtin")) {
     out_default <- kit_default_output_dir()
     if (nzchar(out_default)) Sys.setenv(KITMCP_OUTPUT_DIR = out_default)
   }
-  use_posit <- (engine == "mcptools") ||
-    (engine == "auto" && requireNamespace("mcptools", quietly = TRUE) && requireNamespace("ellmer", quietly = TRUE))
+  # "auto" is the builtin engine: installing mcptools/ellmer (Suggests) must not quietly switch the
+  # server to an implementation without the instructions and provenance block. Opt in with
+  # engine = "mcptools" or KITMCP_ENGINE=mcptools.
+  if (engine == "auto" && identical(tolower(Sys.getenv("KITMCP_ENGINE", "")), "mcptools")) engine <- "mcptools"
+  use_posit <- engine == "mcptools" &&
+    requireNamespace("mcptools", quietly = TRUE) && requireNamespace("ellmer", quietly = TRUE)
 
   if (use_posit) {
     safe_wrap <- function(fn) {
@@ -692,7 +696,15 @@ kit_mcp_config_path <- function(client = c("antigravity", "claude_desktop", "cla
     normalizePath("~", winslash = "/", mustWork = FALSE)
   }
 
-  if (client == "antigravity") return(file.path(home, ".gemini", "config", "mcp_config.json"))
+  if (client == "antigravity") {
+    # Antigravity reads ~/.gemini/antigravity/mcp_config.json; newer builds link it to
+    # ~/.gemini/config/mcp_config.json. Use the file Antigravity actually has.
+    ag <- file.path(home, ".gemini", "antigravity", "mcp_config.json")
+    cfg <- file.path(home, ".gemini", "config", "mcp_config.json")
+    if (file.exists(ag) && !nzchar(Sys.readlink(ag))) return(ag)
+    if (!file.exists(cfg) && dir.exists(dirname(ag)) && !dir.exists(dirname(cfg))) return(ag)
+    return(cfg)
+  }
   if (client == "claude_code") return(file.path(home, ".claude.json"))
   if (client == "gemini_cli")  return(file.path(home, ".gemini", "settings.json"))
   if (client == "codex")       return(file.path(home, ".codex", "config.toml"))
@@ -834,6 +846,6 @@ kit_mcp_doctor <- function(probe_r = TRUE) {
     r_version_warnings = I(unique(r_warns)),
     packages = as.list(installed),
     clients = det,
-    recommended_engine = if (installed["mcptools"] && installed["ellmer"]) "mcptools" else "builtin"
+    recommended_engine = "builtin"
   )
 }

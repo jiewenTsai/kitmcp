@@ -15,7 +15,26 @@ ktv_mcp_home <- function() {
 
 ktv_current_rscript <- function() {
   rscript <- file.path(R.home("bin"), if (.Platform$OS.type == "windows") "Rscript.exe" else "Rscript")
-  normalizePath(rscript, winslash = "/", mustWork = FALSE)
+  rscript <- normalizePath(rscript, winslash = "/", mustWork = FALSE)
+  ktv_stable_rscript(rscript)
+}
+
+# A path that survives an R upgrade: Homebrew's /opt/homebrew/bin/Rscript instead of
+# .../Cellar/r/4.5.3/..., CRAN's R.framework/Resources (the "Current" link) instead of
+# Versions/4.5/... -- but only when it is the same R as this one.
+ktv_stable_rscript <- function(rscript) {
+  if (.Platform$OS.type == "windows") return(rscript)
+  home <- normalizePath(R.home(), mustWork = FALSE)
+  for (cand in c("/Library/Frameworks/R.framework/Resources/bin/Rscript",
+                 "/opt/homebrew/bin/Rscript", "/usr/local/bin/Rscript", "/usr/bin/Rscript")) {
+    if (!file.exists(cand)) next
+    # Same R when the candidate resolves into this R's home
+    real <- normalizePath(cand, mustWork = FALSE)
+    if (startsWith(real, paste0(home, "/")) || identical(dirname(dirname(real)), home)) return(cand)
+    # Homebrew's bin/Rscript is a link to ../Cellar/r/<v>/bin/Rscript, a wrapper of lib/R/bin
+    if (grepl("/Cellar/r/", real) && startsWith(home, sub("/bin/Rscript$", "", real))) return(cand)
+  }
+  rscript
 }
 
 ktv_probe_rscript <- function(rscript_path) {
@@ -39,7 +58,7 @@ ktv_probe_rscript <- function(rscript_path) {
       rscript_path,
       args = c(
         "--vanilla", "--slave", "-e",
-        shQuote("cat(as.character(getRversion()), if (requireNamespace('kitmcp', quietly=TRUE)) as.character(utils::packageVersion('kitmcp')) else '', .libPaths()[1L], sep='|')")
+        shQuote("cat(as.character(getRversion()), if (all(vapply(c('kitmcp','kits','haven','jsonlite','callr','lavaan'), requireNamespace, logical(1), quietly=TRUE))) as.character(utils::packageVersion('kitmcp')) else '', .libPaths()[1L], sep='|')")
       ),
       stdout = TRUE,
       stderr = FALSE
@@ -142,7 +161,7 @@ kit_find_r_installs <- function(probe = TRUE) {
     ))
   }
 
-  cur <- ktv_current_rscript()
+  cur <- normalizePath(ktv_current_rscript(), winslash = "/", mustWork = FALSE)
   cur_key <- if (identical(sys, "Windows")) tolower(sub("/bin/(x64/)?Rscript\\.exe$", "", cur)) else cur
 
   rows <- lapply(cands, function(p) {
@@ -284,7 +303,11 @@ ktv_toml_section_block <- function(entry) {
   lines <- c(
     "[mcp_servers.kitmcp]",
     sprintf('command = "%s"', ktv_toml_escape(entry$command)),
-    sprintf('args = ["--vanilla", "--slave", "-e", "%s"]', ktv_toml_escape(entry$args[4L]))
+    sprintf('args = ["--vanilla", "--slave", "-e", "%s"]', ktv_toml_escape(entry$args[4L])),
+    # R starts slowly on a lab PC right after a reset (antivirus scans); scoring and package
+    # installs can take minutes. Codex's defaults (10 s start, 60 s per tool) are too short.
+    "startup_timeout_sec = 60",
+    "tool_timeout_sec = 600"
   )
   if (!is.null(entry$env) && length(entry$env) > 0L) {
     lines <- c(lines, "", "[mcp_servers.kitmcp.env]")
@@ -417,6 +440,12 @@ ktv_atomic_write <- function(lines, path, backup = TRUE) {
   # Never stops: on a locked-down computer (no permission, file held open by the AI app,
   # read-only roaming profile) it returns FALSE with the reason in attr(, "error"), so the
   # installer can still finish and say which client could not be written.
+  # Write the file a symlink points to, so the link stays a link
+  link <- Sys.readlink(path)
+  if (!is.na(link) && nzchar(link)) {
+    path <- if (grepl("^(/|[A-Za-z]:)", link)) link else file.path(dirname(path), link)
+    path <- normalizePath(path, winslash = "/", mustWork = FALSE)
+  }
   res <- tryCatch({
     parent <- dirname(path)
     if (!dir.exists(parent)) dir.create(parent, recursive = TRUE, showWarnings = FALSE)
@@ -617,6 +646,8 @@ kit_mcp_register <- function(clients = "auto",
     r_warns <- c(r_warns, "Rscript of this R session was not found next to R; check the R installation.")
     if (nzchar(alt)) selected_r <- normalizePath(alt, winslash = "/", mustWork = FALSE)
   }
+  # This R under its upgrade-proof path (see ktv_stable_rscript())
+  if (ktv_same_r(selected_r, ktv_current_rscript())) selected_r <- ktv_current_rscript()
   if (is.null(lib_paths) && ktv_same_r(selected_r, ktv_current_rscript())) {
     lib_paths <- ktv_session_lib_paths()
   }

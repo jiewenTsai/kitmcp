@@ -1,6 +1,6 @@
 Package: kitmcp
 Title: Local Privacy-Preserving MCP Server for kitverse
-Version: 0.6.9
+Version: 0.6.10
 Authors@R: person("Jie-Wen", "Tsai", email = "jwtsai@gate.sinica.edu.tw", role = c("aut", "cre"))
 Description: Exposes kitverse (kitJoin, kits, kitsUI) as a local stdio Model Context Protocol (MCP) server with psychometric guardrails, subprocess isolation, and privacy output filtering.
 License: MIT + file LICENSE

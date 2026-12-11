@@ -293,3 +293,56 @@ test_that("doctor warns when a registered Rscript no longer exists", {
   det <- kitmcp:::kit_mcp_detect_clients(config_paths = list(cursor = file.path(tmp, "m.json")))
   expect_true(is.data.frame(det))
 })
+
+# ---- Tier-3 fixes ----
+
+test_that("Codex entries carry longer start and tool timeouts", {
+  block <- kitmcp:::ktv_toml_section_block(kitmcp:::ktv_mcp_entry())
+  expect_true("startup_timeout_sec = 60" %in% block)
+  expect_true("tool_timeout_sec = 600" %in% block)
+})
+
+test_that("artifact ids and output files never collide, and ids do not touch the RNG", {
+  tmp <- tempfile("kitart_"); dir.create(tmp)
+  on.exit(unlink(tmp, recursive = TRUE), add = TRUE)
+  set.seed(1); r1 <- runif(1)
+  set.seed(1)
+  f <- file.path(tmp, "a.csv"); writeLines("a", f)
+  ids <- vapply(1:3, function(i) kitmcp:::register_artifact(f, "file"), character(1))
+  expect_identical(runif(1), r1)
+  expect_false(anyDuplicated(ids) > 0)
+  expect_true(all(grepl("^art_file_[0-9]{4}_[0-9a-f]{4}$", ids)))
+  p1 <- kitmcp:::next_artifact_path(tmp, "x", "csv"); writeLines("1", p1)
+  # another server reaches the same number: simulate by stepping the counter back
+  assign("counter", get("counter", envir = kitmcp:::.kitmcp_env) - 1L, envir = kitmcp:::.kitmcp_env)
+  kitmcp:::save_artifact_index()
+  p2 <- kitmcp:::next_artifact_path(tmp, "x", "csv")
+  expect_false(identical(p1, p2))
+})
+
+test_that("writing through a symlinked config keeps the link", {
+  skip_on_os("windows")
+  tmp <- tempfile("kitlink_"); dir.create(tmp)
+  on.exit(unlink(tmp, recursive = TRUE), add = TRUE)
+  target <- file.path(tmp, "real.json"); writeLines("{}", target)
+  link <- file.path(tmp, "link.json"); file.symlink(target, link)
+  expect_true(kitmcp:::ktv_atomic_write('{"a": 1}', link))
+  expect_true(nzchar(Sys.readlink(link)))
+  expect_identical(readLines(target), '{"a": 1}')
+})
+
+test_that("the stable Rscript path is the same R as this one", {
+  skip_on_os("windows")
+  p <- kitmcp:::ktv_current_rscript()
+  expect_true(file.exists(p))
+  expect_true(kitmcp:::ktv_same_r(p, file.path(R.home("bin"), "Rscript")) ||
+                identical(normalizePath(p), normalizePath(file.path(R.home("bin"), "Rscript"))) ||
+                grepl("/Cellar/r/", normalizePath(p)))
+})
+
+test_that("auto engine is the builtin one unless asked for mcptools", {
+  old <- Sys.getenv("KITMCP_ENGINE", unset = NA_character_)
+  on.exit(if (is.na(old)) Sys.unsetenv("KITMCP_ENGINE") else Sys.setenv(KITMCP_ENGINE = old), add = TRUE)
+  Sys.unsetenv("KITMCP_ENGINE")
+  expect_identical(kitmcp::kit_mcp_doctor(probe_r = FALSE)$recommended_engine, "builtin")
+})

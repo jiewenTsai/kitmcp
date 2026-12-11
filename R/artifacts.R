@@ -28,7 +28,15 @@ load_artifact_index <- function() {
 
 save_artifact_index <- function() {
   idx <- artifact_index_path()
-  try(saveRDS(list(artifacts = .kitmcp_env$artifacts, counter = .kitmcp_env$counter), idx), silent = TRUE)
+  # Write a temporary file and rename it: two servers (Claude Desktop and Claude Code at once) must
+  # never read a half-written index
+  tmp <- paste0(idx, ".", Sys.getpid(), ".tmp")
+  ok <- tryCatch({
+    saveRDS(list(artifacts = .kitmcp_env$artifacts, counter = .kitmcp_env$counter), tmp)
+    isTRUE(file.rename(tmp, idx)) || isTRUE(file.copy(tmp, idx, overwrite = TRUE))
+  }, error = function(e) FALSE)
+  if (file.exists(tmp)) unlink(tmp)
+  invisible(ok)
 }
 
 kit_artifact_dir <- function(out_dir = NULL) {
@@ -45,13 +53,27 @@ next_artifact_path <- function(dest_dir, prefix, ext = "csv") {
   load_artifact_index()
   .kitmcp_env$counter <- .kitmcp_env$counter + 1L
   save_artifact_index()
-  file.path(dest_dir, sprintf("%s_%04d.%s", prefix, .kitmcp_env$counter, ext))
+  p <- file.path(dest_dir, sprintf("%s_%04d.%s", prefix, .kitmcp_env$counter, ext))
+  # Another server may have used the same number: never overwrite its file
+  while (file.exists(p)) {
+    .kitmcp_env$counter <- .kitmcp_env$counter + 1L
+    p <- file.path(dest_dir, sprintf("%s_%04d.%s", prefix, .kitmcp_env$counter, ext))
+  }
+  save_artifact_index()
+  p
 }
 
 register_artifact <- function(path, kind, meta = list()) {
   load_artifact_index()
   .kitmcp_env$counter <- .kitmcp_env$counter + 1L
-  aid <- sprintf("art_%s_%04d", kind, .kitmcp_env$counter)
+  # A tail from the process id and the clock: two servers sharing the index can reach the same
+  # counter. Not sample(): that would move the user's random number stream.
+  tail <- (Sys.getpid() * 7919 + floor(as.numeric(Sys.time()) * 1000)) %% 65536
+  aid <- sprintf("art_%s_%04d_%04x", kind, .kitmcp_env$counter, as.integer(tail))
+  while (!is.null(.kitmcp_env$artifacts[[aid]])) {
+    tail <- (tail + 1) %% 65536
+    aid <- sprintf("art_%s_%04d_%04x", kind, .kitmcp_env$counter, as.integer(tail))
+  }
   .kitmcp_env$artifacts[[aid]] <- list(
     artifact_id = aid,
     path = kit_clean_path(path),
