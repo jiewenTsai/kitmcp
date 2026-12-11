@@ -28,6 +28,6 @@ Suggests:
     mcptools,
     testthat (>= 3.0.0)
 Remotes:
-    jiewenTsai/kits
+    jiewenTsai/kits@v1.0.5
 Encoding: UTF-8
 RoxygenNote: 7.3.2
