@@ -18,7 +18,7 @@ kit_sem_syntax <- function(model = c("lgm", "lbm", "riclpm"),
   model <- match.arg(model)
   si_preset <- match.arg(si_preset)
   if (!is.null(out_dir) && nzchar(out_dir) && !is_path_allowed(out_dir)) {
-    return(kit_result(status = "blocked", blocked_reasons = "out_dir is outside the allowed workspace directory (\u8f38\u51fa\u8cc7\u6599\u593e\u8d85\u51fa\u5de5\u4f5c\u5340\u5141\u8a31\u7bc4\u570d).", source_tool = "kitmcp::kit_sem_syntax"))
+    return(kit_result(status = "blocked", blocked_reasons = kit_outside_reason("out_dir is outside the allowed workspace directory (\u8f38\u51fa\u8cc7\u6599\u593e\u8d85\u51fa\u5de5\u4f5c\u5340\u5141\u8a31\u7bc4\u570d)."), source_tool = "kitmcp::kit_sem_syntax"))
   }
 
   warns <- character(0)

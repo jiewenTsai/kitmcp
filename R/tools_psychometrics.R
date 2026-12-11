@@ -17,7 +17,7 @@ kit_check_drift <- function(artifact_id_or_path,
     return(kit_result(status = "blocked", blocked_reasons = "Input file or artifact_id not found (\u627e\u4e0d\u5230\u8f38\u5165\u6a94\u6848\u6216 artifact_id).", source_tool = "kitmcp::kit_check_drift"))
   }
   if (!is_path_allowed(ref$path) || (!is.null(out_dir) && nzchar(out_dir) && !is_path_allowed(out_dir))) {
-    return(kit_result(status = "blocked", blocked_reasons = "Path is outside the allowed workspace directory (\u8def\u5f91\u8d85\u51fa\u5de5\u4f5c\u5340\u5141\u8a31\u7bc4\u570d).", source_tool = "kitmcp::kit_check_drift"))
+    return(kit_result(status = "blocked", blocked_reasons = kit_outside_reason("Path is outside the allowed workspace directory (\u8def\u5f91\u8d85\u51fa\u5de5\u4f5c\u5340\u5141\u8a31\u7bc4\u570d)."), source_tool = "kitmcp::kit_check_drift"))
   }
 
   val <- kit_validate_item_selection(
@@ -184,7 +184,7 @@ kit_check_dif <- function(artifact_id_or_path,
     return(kit_result(status = "blocked", blocked_reasons = "Input file or artifact_id not found (\u627e\u4e0d\u5230\u8f38\u5165\u6a94\u6848\u6216 artifact_id).", source_tool = "kitmcp::kit_check_dif"))
   }
   if (!is_path_allowed(ref$path) || (!is.null(out_dir) && nzchar(out_dir) && !is_path_allowed(out_dir))) {
-    return(kit_result(status = "blocked", blocked_reasons = "Path is outside the allowed workspace directory (\u8def\u5f91\u8d85\u51fa\u5de5\u4f5c\u5340\u5141\u8a31\u7bc4\u570d).", source_tool = "kitmcp::kit_check_dif"))
+    return(kit_result(status = "blocked", blocked_reasons = kit_outside_reason("Path is outside the allowed workspace directory (\u8def\u5f91\u8d85\u51fa\u5de5\u4f5c\u5340\u5141\u8a31\u7bc4\u570d)."), source_tool = "kitmcp::kit_check_dif"))
   }
 
   val <- kit_validate_item_selection(

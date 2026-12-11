@@ -48,25 +48,52 @@ ktv_probe_rscript <- function(rscript_path) {
   )
 }
 
+# R homes the R installer recorded in the registry (current user and machine, 64- and 32-bit
+# views, the "Current Version" and every version subkey). Empty outside Windows.
+ktv_windows_registry_r_homes <- function() {
+  if (.Platform$OS.type != "windows") return(character(0))
+  out <- character(0)
+  for (hive in c("HCU", "HLM")) {
+    for (key in c("SOFTWARE\\R-core\\R", "SOFTWARE\\R-core\\R64", "SOFTWARE\\WOW6432Node\\R-core\\R")) {
+      reg <- tryCatch(utils::readRegistry(key, hive = hive, maxdepth = 2L), error = function(e) NULL)
+      if (is.null(reg)) next
+      if (!is.null(reg$InstallPath)) out <- c(out, reg$InstallPath)
+      for (sub in reg) {
+        if (is.list(sub) && !is.null(sub$InstallPath)) out <- c(out, sub$InstallPath)
+      }
+    }
+  }
+  out <- unique(normalizePath(as.character(out), winslash = "/", mustWork = FALSE))
+  out[nzchar(out)]
+}
+
 kit_find_r_installs <- function(probe = TRUE) {
   cands <- ktv_current_rscript()
   sys <- Sys.info()[["sysname"]]
 
   if (identical(sys, "Windows")) {
+    # Computer-lab images put R in many places: Program Files, Program Files (x86), C:/R or
+    # D:/R, the per-user folder (no admin rights), or only in the registry / PATH.
+    homes <- ktv_windows_registry_r_homes()
     roots <- unique(c(
       file.path(Sys.getenv("ProgramFiles", unset = "C:/Program Files"), "R"),
-      file.path(Sys.getenv("LOCALAPPDATA", unset = ""), "Programs", "R")
+      file.path(Sys.getenv("ProgramFiles(x86)", unset = "C:/Program Files (x86)"), "R"),
+      file.path(Sys.getenv("LOCALAPPDATA", unset = ""), "Programs", "R"),
+      file.path(Sys.getenv("USERPROFILE", unset = ""), "Documents", "R"),
+      "C:/R", "D:/R"
     ))
     roots <- roots[nzchar(roots) & dir.exists(roots)]
     for (rt in roots) {
       subs <- list.dirs(rt, full.names = TRUE, recursive = FALSE)
-      subs <- subs[grepl("^R-[0-9]+\\.[0-9]+", basename(subs))]
-      for (d in subs) {
-        for (sub_bin in c(file.path(d, "bin", "x64", "Rscript.exe"), file.path(d, "bin", "Rscript.exe"))) {
-          if (file.exists(sub_bin)) {
-            cands <- c(cands, sub_bin)
-            break
-          }
+      homes <- c(homes, subs[grepl("^R-[0-9]+\\.[0-9]+", basename(subs))])
+    }
+    on_path <- Sys.which("Rscript.exe")
+    if (nzchar(on_path)) cands <- c(cands, on_path)
+    for (d in unique(homes[nzchar(homes) & dir.exists(homes)])) {
+      for (sub_bin in c(file.path(d, "bin", "x64", "Rscript.exe"), file.path(d, "bin", "Rscript.exe"))) {
+        if (file.exists(sub_bin)) {
+          cands <- c(cands, sub_bin)
+          break
         }
       }
     }
@@ -370,20 +397,61 @@ kit_mcp_detect_clients <- function(config_paths = NULL) {
 }
 
 ktv_atomic_write <- function(lines, path, backup = TRUE) {
-  parent <- dirname(path)
-  if (!dir.exists(parent)) dir.create(parent, recursive = TRUE, showWarnings = FALSE)
-  if (isTRUE(backup) && file.exists(path)) {
-    file.copy(path, paste0(path, ".bak"), overwrite = TRUE)
+  # Never stops: on a locked-down computer (no permission, file held open by the AI app,
+  # read-only roaming profile) it returns FALSE with the reason in attr(, "error"), so the
+  # installer can still finish and say which client could not be written.
+  res <- tryCatch({
+    parent <- dirname(path)
+    if (!dir.exists(parent)) dir.create(parent, recursive = TRUE, showWarnings = FALSE)
+    if (!dir.exists(parent)) stop("cannot create directory ", parent)
+    if (isTRUE(backup) && file.exists(path)) {
+      suppressWarnings(file.copy(path, paste0(path, ".bak"), overwrite = TRUE))
+    }
+    tmp <- tempfile(pattern = ".kitmcp_tmp_", tmpdir = parent)
+    on.exit(if (file.exists(tmp)) unlink(tmp), add = TRUE)
+    writeLines(enc2utf8(lines), tmp, useBytes = TRUE)
+    ok <- suppressWarnings(file.rename(tmp, path))
+    if (!isTRUE(ok)) {
+      ok <- suppressWarnings(file.copy(tmp, path, overwrite = TRUE))
+      unlink(tmp)
+    }
+    if (!isTRUE(ok)) stop("cannot write ", path, " (permission denied or file in use)")
+    TRUE
+  }, error = function(e) structure(FALSE, error = conditionMessage(e)),
+     warning = function(w) structure(FALSE, error = conditionMessage(w)))
+  res
+}
+
+ktv_write_fail_hint <- function(cl, cfg) {
+  sprintf(paste0(
+    "Could not write the %s config (%s): no permission or the file is open. ",
+    "Close the AI tool and run kitmcp::kit_mcp_register() again. ",
+    "\u7121\u6cd5\u5beb\u5165 %s \u7684\u8a2d\u5b9a\u6a94\uff1a\u8acb\u5148\u95dc\u6389\u8a72 AI \u5de5\u5177\uff0c",
+    "\u518d\u96d9\u64ca\u684c\u9762\u300cKIT \u5de5\u5177\u66f4\u65b0\u300d\u6216\u5728 R \u57f7\u884c kitmcp::kit_mcp_register()\u3002"
+  ), cl, cfg, cl)
+}
+
+# The package libraries the MCP server needs. The server runs Rscript --vanilla, which skips
+# ~/.Renviron; on lab computers R_LIBS_USER is often set there (e.g. to a network drive or
+# D:/), and then the server could not find kitmcp at all. Baking the libraries of this R
+# session into the entry makes it independent of .Renviron.
+ktv_session_lib_paths <- function() {
+  norm <- function(x) normalizePath(x, winslash = "/", mustWork = FALSE)
+  pkg_lib <- tryCatch(dirname(system.file(package = "kitmcp")), error = function(e) "")
+  libs <- c(if (nzchar(pkg_lib) && pkg_lib != ".") pkg_lib, .libPaths())
+  libs <- libs[dir.exists(libs)]
+  sys_libs <- norm(c(.Library, .Library.site))
+  libs <- norm(libs)
+  libs <- libs[!libs %in% sys_libs]
+  unique(libs)
+}
+
+ktv_same_r <- function(a, b) {
+  key <- function(p) {
+    p <- normalizePath(p, winslash = "/", mustWork = FALSE)
+    if (.Platform$OS.type == "windows") tolower(sub("/bin/(x64/)?Rscript\\.exe$", "", p, ignore.case = TRUE)) else p
   }
-  tmp <- tempfile(pattern = ".kitmcp_tmp_", tmpdir = parent)
-  on.exit(if (file.exists(tmp)) unlink(tmp), add = TRUE)
-  writeLines(enc2utf8(lines), tmp, useBytes = TRUE)
-  ok <- file.rename(tmp, path)
-  if (!isTRUE(ok)) {
-    ok <- file.copy(tmp, path, overwrite = TRUE)
-    unlink(tmp)
-  }
-  isTRUE(ok)
+  identical(key(a), key(b))
 }
 
 ktv_rule_block <- function() {
@@ -485,6 +553,19 @@ kit_mcp_register <- function(clients = "auto",
     }
   }
 
+  if (!file.exists(selected_r)) {
+    msg <- sprintf("Selected Rscript not found (%s); using this R session's Rscript instead.", selected_r)
+    r_warns <- c(r_warns, msg)
+    selected_r <- ktv_current_rscript()
+  }
+  if (!file.exists(selected_r)) {
+    alt <- Sys.which(if (.Platform$OS.type == "windows") "Rscript.exe" else "Rscript")
+    r_warns <- c(r_warns, "Rscript of this R session was not found next to R; check the R installation.")
+    if (nzchar(alt)) selected_r <- normalizePath(alt, winslash = "/", mustWork = FALSE)
+  }
+  if (is.null(lib_paths) && ktv_same_r(selected_r, ktv_current_rscript())) {
+    lib_paths <- ktv_session_lib_paths()
+  }
   entry <- ktv_mcp_entry(lib_paths = lib_paths, workspace = workspace, rscript = selected_r)
   reg_ok <- character(0)
   skipped <- character(0)
@@ -512,6 +593,7 @@ kit_mcp_register <- function(clients = "auto",
           action <- "registered"
         } else {
           skipped <<- c(skipped, cl)
+          r_warns <<- c(r_warns, ktv_write_fail_hint(cl, cfg))
           action <- "write_failed"
         }
       }
@@ -533,6 +615,7 @@ kit_mcp_register <- function(clients = "auto",
           action <- "registered"
         } else {
           skipped <<- c(skipped, cl)
+          r_warns <<- c(r_warns, ktv_write_fail_hint(cl, cfg))
           action <- "write_failed"
         }
       }

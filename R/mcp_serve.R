@@ -664,6 +664,7 @@ kit_mcp_config <- function(client = c("antigravity", "claude_desktop", "claude_c
   client <- match.arg(client)
   rscript <- file.path(R.home("bin"), if (.Platform$OS.type == "windows") "Rscript.exe" else "Rscript")
   rscript <- normalizePath(rscript, winslash = "/", mustWork = FALSE)
+  if (is.null(lib_paths)) lib_paths <- ktv_session_lib_paths()
 
   lib_expr <- if (!is.null(lib_paths) && length(lib_paths) > 0L) {
     lp_vec <- vapply(normalizePath(lib_paths, winslash = "/", mustWork = FALSE),
@@ -735,9 +736,31 @@ kit_mcp_doctor <- function(probe_r = TRUE) {
       paste(sprintf("R %s (kitmcp %s)", r_inst$r_version[has_kit], r_inst$kitmcp_version[has_kit]), collapse = ", ")
     ))
   }
+  ws_roots <- kit_workspace_roots()
+  ws_warns <- character(0)
+  if (!nzchar(Sys.getenv("KITMCP_ROOT", unset = ""))) {
+    ws_warns <- c(ws_warns, paste0(
+      "No workspace locked (KITMCP_ROOT unset): desktop AI apps will use ", ws_roots[1L],
+      ". Data elsewhere (D:/, USB, network drive) is blocked; use kit_mcp_register(workspace = ...)."
+    ))
+  }
+  writable <- function(d) dir.exists(d) && file.access(d, 2L) == 0L
+  for (r in ws_roots) {
+    if (!dir.exists(r)) ws_warns <- c(ws_warns, paste("Workspace folder does not exist:", r))
+    else if (!writable(r)) ws_warns <- c(ws_warns, paste("Workspace folder is not writable (results cannot be saved):", r))
+  }
+  if (!writable(tempdir())) ws_warns <- c(ws_warns, paste("Temporary folder is not writable:", tempdir()))
+  cfg_dirs <- unique(dirname(det$config_path[det$detected]))
+  for (d in cfg_dirs) {
+    if (dir.exists(d) && !writable(d)) {
+      ws_warns <- c(ws_warns, paste("AI client config folder is not writable (registration will fail):", d))
+    }
+  }
   list(
     r_version = as.character(getRversion()),
     r_version_ok = getRversion() >= "4.1.0",
+    workspace_roots = ws_roots,
+    workspace_warnings = I(unique(ws_warns)),
     os = Sys.info()[["sysname"]],
     rscript_path = rscript_norm,
     rscript_exists = file.exists(rscript),

@@ -23,7 +23,7 @@ kit_plot <- function(kind = c("trajectory", "ability_dist", "item_fit", "item_ma
       (!is.null(out_dir) && nzchar(out_dir) && !is_path_allowed(out_dir))) {
     return(kit_result(
       status = "blocked",
-      blocked_reasons = "Path is outside the allowed workspace directory (\u8def\u5f91\u8d85\u51fa\u5de5\u4f5c\u5340\u5141\u8a31\u7bc4\u570d).",
+      blocked_reasons = kit_outside_reason("Path is outside the allowed workspace directory (\u8def\u5f91\u8d85\u51fa\u5de5\u4f5c\u5340\u5141\u8a31\u7bc4\u570d)."),
       source_tool = "kitmcp::kit_plot"
     ))
   }

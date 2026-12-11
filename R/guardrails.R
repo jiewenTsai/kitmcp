@@ -79,6 +79,21 @@ kit_clean_path <- function(path) {
 
 kit_path_compare_key <- function(path) {
   norm <- sub("/+$", "", kit_clean_path(path))
+  # A file or out_dir that does not exist yet is not resolved by normalizePath() (symlinks such
+  # as macOS /var -> /private/var, Windows 8.3 short names), while the workspace root is. Resolve
+  # the nearest existing parent and put the rest back on.
+  if (nzchar(norm) && !file.exists(norm)) {
+    tail_parts <- character(0)
+    cur <- norm
+    while (!file.exists(cur) && !identical(dirname(cur), cur)) {
+      tail_parts <- c(basename(cur), tail_parts)
+      cur <- dirname(cur)
+    }
+    if (file.exists(cur)) {
+      base <- sub("/+$", "", kit_clean_path(cur))
+      norm <- paste(c(base, tail_parts), collapse = "/")
+    }
+  }
   if (identical(Sys.info()[["sysname"]], "Darwin")) {
     nfc <- suppressWarnings(tryCatch(iconv(norm, from = "UTF-8-MAC", to = "UTF-8"), error = function(e) NA_character_))
     if (!is.na(nfc) && nzchar(nfc)) norm <- nfc
@@ -98,14 +113,74 @@ encode_file_uri <- function(path) {
   paste0("file:///", paste(enc_parts, collapse = "/"))
 }
 
-kit_allowed_roots <- function(allow_artifact_dir = TRUE) {
-  roots <- character(0)
+kit_user_home <- function() {
+  h <- if (.Platform$OS.type == "windows") Sys.getenv("USERPROFILE", unset = "") else ""
+  if (!nzchar(h)) h <- path.expand("~")
+  kit_clean_path(h)
+}
+
+# TRUE when `dir` is a place an AI client starts its server in, not a folder the user works in:
+# C:/Windows/System32, Program Files, the AI app's own folder, R's own folder, or the file
+# system root. Claude Desktop and other desktop clients on Windows start the MCP server there, so
+# using getwd() as the workspace blocked every file the student pointed to.
+kit_is_system_dir <- function(dir) {
+  if (is.null(dir) || is.na(dir) || !nzchar(dir)) return(TRUE)
+  key <- kit_path_compare_key(dir)
+  if (grepl("^([a-z]:)?/?$", key) || identical(key, "")) return(TRUE)
+  sys_dirs <- c(R.home())
+  if (.Platform$OS.type == "windows") {
+    sys_dirs <- c(
+      sys_dirs,
+      Sys.getenv("SystemRoot", unset = "C:/Windows"),
+      Sys.getenv("ProgramFiles", unset = "C:/Program Files"),
+      Sys.getenv("ProgramFiles(x86)", unset = "C:/Program Files (x86)"),
+      Sys.getenv("ProgramData", unset = "C:/ProgramData"),
+      file.path(Sys.getenv("LOCALAPPDATA", unset = ""), "AnthropicClaude"),
+      file.path(Sys.getenv("LOCALAPPDATA", unset = ""), "Programs")
+    )
+  } else {
+    sys_dirs <- c(sys_dirs, "/Applications", "/System", "/usr", "/bin", "/opt", "/Library")
+  }
+  sys_dirs <- sys_dirs[nzchar(sys_dirs) & !grepl("^/?(AnthropicClaude|Programs)$", sys_dirs)]
+  any(vapply(sys_dirs, function(s) {
+    sk <- sub("/+$", "", kit_path_compare_key(s))
+    nzchar(sk) && (identical(key, sk) || startsWith(key, paste0(sk, "/")))
+  }, logical(1)))
+}
+
+# The folders the tools may read and write. KITMCP_ROOT may hold several folders separated by
+# ";" (Windows) or ":" (macOS/Linux). Without it, the folder the server was started in, unless
+# that is a system or app folder (see kit_is_system_dir()); then the user's home folder.
+kit_workspace_roots <- function() {
   env_root <- kit_mark_utf8(Sys.getenv("KITMCP_ROOT", unset = ""))
   if (nzchar(env_root)) {
-    roots <- c(roots, kit_clean_path(env_root))
-  } else {
-    roots <- c(roots, kit_clean_path(getwd()))
+    parts <- strsplit(env_root, .Platform$path.sep, fixed = TRUE)[[1L]]
+    # On Windows ";" separates; a lone "C" from "C:/x" split on ":" cannot happen there
+    parts <- trimws(parts)
+    parts <- parts[nzchar(parts)]
+    return(vapply(parts, kit_clean_path, character(1), USE.NAMES = FALSE))
   }
+  wd <- tryCatch(kit_clean_path(getwd()), error = function(e) "")
+  if (nzchar(wd) && !kit_is_system_dir(wd)) return(wd)
+  kit_user_home()
+}
+
+# The blocked message for a path outside the workspace, with what the user can do about it
+kit_outside_reason <- function(msg) {
+  roots <- tryCatch(kit_workspace_roots(), error = function(e) character(0))
+  paste0(
+    msg,
+    " Allowed folder(s) / \u76ee\u524d\u5141\u8a31\u7684\u8cc7\u6599\u593e\uff1a",
+    if (length(roots)) paste(roots, collapse = " ; ") else "(none)",
+    ". \u89e3\u6cd5\uff1a\u628a\u8cc7\u6599\u6a94\u642c\u5230\u4e0a\u9762\u7684\u8cc7\u6599\u593e\u88e1\uff1b",
+    "\u6216\u5728 R \u57f7\u884c kitmcp::kit_mcp_register(workspace = \"D:/\u4f60\u7684\u8cc7\u6599\u593e\")",
+    " \u5f8c\u91cd\u65b0\u555f\u52d5 AI \u5de5\u5177\u3002",
+    " Fix: move the data into an allowed folder, or run kitmcp::kit_mcp_register(workspace = \"<your folder>\") in R and restart the AI tool."
+  )
+}
+
+kit_allowed_roots <- function(allow_artifact_dir = TRUE) {
+  roots <- kit_workspace_roots()
   if (isTRUE(allow_artifact_dir)) {
     roots <- c(
       roots,
@@ -232,13 +307,50 @@ sanitize_error <- function(err, code = "ERR_INTERNAL", log_dir = tempdir()) {
   entry <- sprintf("[%s] [%s] %s", stamp, code, raw_msg)
   try(cat(entry, "\n", file = log_file, append = TRUE), silent = TRUE)
 
-  # Privacy: NEVER return local_log path or raw conditionMessage to LLM
+  # Privacy: NEVER return local_log path or raw conditionMessage to LLM. Only a fixed category
+  # and a fixed hint, so students on locked-down computers know what to do.
+  cls <- kit_classify_error(raw_msg)
+  if (identical(code, "ERR_INTERNAL") && !is.null(cls)) code <- cls$code
+  reason <- sprintf("Internal error (%s). Details written to local audit log only.", code)
+  if (!is.null(cls)) reason <- paste(reason, cls$hint)
   kit_result(
     status = "blocked",
     data = list(error_code = code),
-    blocked_reasons = sprintf("Internal error (%s). Details written to local audit log only.", code),
+    blocked_reasons = reason,
     source_tool = paste0("kitmcp::sanitize_error (", code, ")")
   )
+}
+
+# Common Windows computer-lab failures, as a fixed code and hint (never the raw message)
+kit_classify_error <- function(msg) {
+  low <- tolower(paste(as.character(msg), collapse = " "))
+  if (!nzchar(low)) return(NULL)
+  if (grepl("group policy|software restriction|applocker|blocked by your system administrator|\u7cfb\u7d71\u7ba1\u7406\u54e1", low)) {
+    return(list(code = "ERR_POLICY_BLOCKED", hint = paste0(
+      "\u9019\u53f0\u96fb\u8166\u7684\u7ba1\u7406\u653f\u7b56\u64cb\u4f4f\u4e86\u7a0b\u5f0f\u57f7\u884c\uff0c\u8acb\u806f\u7d61\u96fb\u8166\u6559\u5ba4\u7ba1\u7406\u8005\u6216\u52a9\u6559\u3002",
+      " A system policy (AppLocker / Group Policy) blocked a program; ask the lab administrator."
+    )))
+  }
+  if (grepl("permission denied|access is denied|not writable|cannot create dir|cannot open file|\u62d2\u7d55\u5b58\u53d6|\u6c92\u6709\u6b0a\u9650", low)) {
+    return(list(code = "ERR_PERMISSION", hint = paste0(
+      "\u6c92\u6709\u5beb\u5165\u6216\u8b80\u53d6\u9019\u500b\u4f4d\u7f6e\u7684\u6b0a\u9650\uff1a\u8acb\u628a\u8cc7\u6599\u8207 out_dir \u653e\u5728\u81ea\u5df1\u7684\u8cc7\u6599\u593e\uff08\u4f8b\u5982\u684c\u9762\u6216\u6587\u4ef6\uff09\uff0c",
+      "\u4e0d\u8981\u653e\u5728 C:/Program Files\u3001\u5171\u7528\u69ae\u789f\u6216\u552f\u8b80\u7684 USB\u3002",
+      " No permission to read/write this location; keep data and out_dir in your own folder (Desktop/Documents)."
+    )))
+  }
+  if (grepl("being used by another process|sharing violation|locked|\u53e6\u4e00\u500b\u7a0b\u5e8f", low)) {
+    return(list(code = "ERR_FILE_LOCKED", hint = paste0(
+      "\u6a94\u6848\u6b63\u88ab\u5176\u4ed6\u7a0b\u5f0f\uff08\u4f8b\u5982 Excel\u3001SPSS\uff09\u958b\u555f\uff0c\u8acb\u5148\u95dc\u6389\u518d\u8a66\u3002",
+      " The file is open in another program (e.g. Excel/SPSS); close it and retry."
+    )))
+  }
+  if (grepl("no such file|does not exist|cannot find the (file|path)", low)) {
+    return(list(code = "ERR_NOT_FOUND", hint = paste0(
+      "\u627e\u4e0d\u5230\u6a94\u6848\u6216\u8cc7\u6599\u593e\uff0c\u8acb\u78ba\u8a8d\u8def\u5f91\u3002",
+      " File or folder not found; check the path."
+    )))
+  }
+  NULL
 }
 
 kit_core_packages <- function() {

@@ -10,7 +10,7 @@ kit_inspect_dir <- function(path,
   if (!is_path_allowed(path)) {
     return(kit_result(
       status = "blocked",
-      blocked_reasons = "Target directory is outside the allowed workspace directory (\u76ee\u6a19\u8cc7\u6599\u593e\u8d85\u51fa\u5de5\u4f5c\u5340\u5141\u8a31\u7bc4\u570d).",
+      blocked_reasons = kit_outside_reason("Target directory is outside the allowed workspace directory (\u76ee\u6a19\u8cc7\u6599\u593e\u8d85\u51fa\u5de5\u4f5c\u5340\u5141\u8a31\u7bc4\u570d)."),
       source_tool = "kitmcp::kit_inspect_dir"
     ))
   }

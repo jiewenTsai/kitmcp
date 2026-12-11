@@ -30,14 +30,14 @@ kit_sem_run <- function(artifact_id_or_path,
   if (!is_path_allowed(in_path)) {
     return(kit_result(
       status = "blocked",
-      blocked_reasons = "Input path is outside the allowed workspace directory.",
+      blocked_reasons = kit_outside_reason("Input path is outside the allowed workspace directory."),
       source_tool = "kitmcp::kit_sem_run (\u5957\u4ef6\uff1alavaan)"
     ))
   }
   if (!is.null(out_dir) && nzchar(out_dir) && !is_path_allowed(out_dir)) {
     return(kit_result(
       status = "blocked",
-      blocked_reasons = "Output directory is outside the allowed workspace directory.",
+      blocked_reasons = kit_outside_reason("Output directory is outside the allowed workspace directory."),
       source_tool = "kitmcp::kit_sem_run (\u5957\u4ef6\uff1alavaan)"
     ))
   }

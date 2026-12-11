@@ -19,7 +19,7 @@ kit_convert_file <- function(in_path,
   if (!is_path_allowed(ref$path) || (!is.null(out_dir) && nzchar(out_dir) && !is_path_allowed(out_dir))) {
     return(kit_result(
       status = "blocked",
-      blocked_reasons = "Path is outside the allowed workspace directory.",
+      blocked_reasons = kit_outside_reason("Path is outside the allowed workspace directory."),
       source_tool = "kitmcp::kit_convert_file"
     ))
   }
@@ -197,7 +197,7 @@ kit_join_prepare <- function(files,
       (!is.null(out_dir) && nzchar(out_dir) && !is_path_allowed(out_dir))) {
     return(kit_result(
       status = "blocked",
-      blocked_reasons = "One or more paths are outside the allowed workspace directory.",
+      blocked_reasons = kit_outside_reason("One or more paths are outside the allowed workspace directory."),
       source_tool = "kitmcp::kit_join_prepare"
     ))
   }
